@@ -118,7 +118,8 @@ Với γ = 0,5, điểm z tối đa là √T. Muốn vượt ngưỡng mặc đ�
 4. Dùng 50 token đầu làm gợi ý cho Qwen viết tiếp 400 token.
 5. **Bỏ 50 token gợi ý** ở cả bài người và bài AI trước khi chấm.
 6. Cắt mỗi bài thành 25, 50, 100, 200, 400 token.
-7. Đọc tay mẫu nhỏ, loại bài lặp, lẫn chữ Hán hoặc sai ngôn ngữ. Một bản hỏng thì loại cả cặp U-W, và ghi tỷ lệ loại.
+7. Chặn token chữ Hán/Nhật/Hàn khi sinh, giống nhau cho U và W (Qwen đôi khi chèn chữ Hán). Ghi rõ trong phần Data của báo cáo.
+8. Đọc tay mẫu nhỏ, loại bài lặp, lẫn chữ Hán hoặc sai ngôn ngữ. Một bản hỏng thì loại cả cặp U-W, và ghi tỷ lệ loại.
 
 ## 7. Mô hình và phương pháp
 

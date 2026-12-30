@@ -1,14 +1,50 @@
 """Binoculars (Hans et al., 2024) với cặp PhoGPT, theo VietBinoculars."""
+from pathlib import Path
+
 import torch
 
 from . import config as C
 
 
+def checkpoint_tensors(name, keys):
+    """Đọc riêng một số tensor trong checkpoint (thư mục trên máy hoặc kho Hugging Face)."""
+    from huggingface_hub import hf_hub_download, list_repo_files
+
+    local = Path(name).is_dir()
+    files = [f.name for f in Path(name).iterdir()] if local else list_repo_files(name)
+    weights = [f for f in files if f.endswith(".safetensors")]
+    weights = weights or [f for f in files if f.startswith("pytorch_model") and f.endswith(".bin")]
+    found = {}
+    for f in weights:
+        path = str(Path(name) / f) if local else hf_hub_download(name, f)
+        if f.endswith(".safetensors"):
+            from safetensors import safe_open
+            with safe_open(path, "pt") as h:
+                found.update({k: h.get_tensor(k) for k in h.keys() if k in keys})
+        else:
+            state = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+            found.update({k: v.clone() for k, v in state.items() if k in keys})
+    return found
+
+
 def load_lm(name, device, dtype=torch.float16):
+    """Nạp mô hình bằng bản cài sẵn trong transformers, không chạy code tải về từ kho.
+
+    Bản MPT của transformers không có bias, còn PhoGPT thì có. Nếu không nạp lại,
+    toàn bộ bias bị bỏ qua mà không báo lỗi và mô hình cho kết quả vô nghĩa.
+    """
     from transformers import AutoModelForCausalLM
 
-    # Dùng bản cài sẵn trong transformers, không chạy code tải về từ kho mô hình
-    return AutoModelForCausalLM.from_pretrained(name, torch_dtype=dtype).to(device).eval()
+    model, info = AutoModelForCausalLM.from_pretrained(name, torch_dtype=dtype, output_loading_info=True)
+    extra = set(info["unexpected_keys"])
+    if extra:
+        found = checkpoint_tensors(name, extra)
+        if set(found) != extra or not all(k.endswith(".bias") for k in extra):
+            raise RuntimeError(f"{name}: không nạp được {sorted(extra)[:5]}")
+        for k, v in found.items():
+            model.get_submodule(k[:-len(".bias")]).bias = torch.nn.Parameter(v.to(dtype), requires_grad=False)
+        print(f"{name}: nạp lại {len(found)} bias", flush=True)
+    return model.to(device).eval()
 
 
 class Binoculars:
@@ -39,6 +75,8 @@ class Binoculars:
         nll = -logq.gather(-1, x[0, 1:, None].to(logq.device))[:, 0]
         xent = -(p * logq).sum(-1)
         c_nll, c_x = nll.cumsum(0).cpu(), xent.cumsum(0).cpu()
+        if not (torch.isfinite(c_nll).all() and torch.isfinite(c_x).all()):
+            raise ValueError("Binoculars ra NaN/inf, kiểm tra kiểu số và cách nạp mô hình")
         out = {}
         for n, cut in cuts.items():
             k = sum(e <= cut for e in ends) - 1

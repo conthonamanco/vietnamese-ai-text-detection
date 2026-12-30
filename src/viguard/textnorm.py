@@ -12,6 +12,8 @@ CONFUSABLES = {
 }
 _TABLE = str.maketrans(CONFUSABLES)
 _ZERO_WIDTH = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00ad]")
+# Chữ Hán, Kana, Hangul
+CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 _VI = re.compile("[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]", re.I)
 
 
@@ -45,7 +47,7 @@ def quality_issue(text, min_words=60):
     words = text.split()
     if len(words) < min_words:
         return "too_short"
-    if re.search(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", text):
+    if CJK.search(text):
         return "cjk"
     if vietnamese_ratio(text) < 0.10:
         return "not_vietnamese"

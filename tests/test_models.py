@@ -5,7 +5,8 @@ import torch
 from viguard import config as C
 from viguard.binoculars import Binoculars
 from viguard.data import build_classifier, build_docs, length_cuts, split_prompt
-from viguard.generate import generate_batch
+from viguard.generate import cjk_token_ids, generate_batch
+from viguard.textnorm import CJK
 from viguard.texts import attack_rows, clean_rows
 from viguard.watermark import GreenList, WatermarkProcessor, score_text, z_score
 
@@ -66,6 +67,20 @@ def test_generated_watermark_is_detected(tok, tiny):
         assert (s["kgw"] > 4) == marked and (s["ewd"] > 4) == marked
 
 
+def test_cjk_tokens_are_blocked_but_vietnamese_is_not(tok, tiny):
+    banned = cjk_token_ids(tok)
+    assert set(tok("经验和决心", add_special_tokens=False)["input_ids"]) <= set(banned)
+    vi = tok("Người dân Việt Nam, đường phố: 2.000 đồng (khoảng 50%)!", add_special_tokens=False)["input_ids"]
+    assert not set(vi) & set(banned)
+    model, green = tiny(len(tok)), GreenList(len(tok))
+    free = " ".join(generate_batch(model, tok, [article(6, 20)] * 2, None, seed=2, new_tokens=60))
+    assert CJK.search(free)  # mô hình ngẫu nhiên, không chặn thì có chữ Hán
+    for proc in (None, WatermarkProcessor(green)):
+        for t in generate_batch(model, tok, [article(6, 20)] * 2, proc, seed=2, new_tokens=60, banned=banned):
+            # chữ Hán ghép từ token lẻ byte vẫn có thể lọt, nhưng rất hiếm
+            assert len(CJK.findall(t)) <= 1
+
+
 def test_one_pass_scores_match_separate_passes(tok, tiny):
     m1, m2, text = tiny(len(tok), 1), tiny(len(tok), 2), article(5)
     cuts = length_cuts(text, tok)
@@ -110,3 +125,26 @@ def test_evaluation_pipeline():
     assert all(lo <= t <= hi for (lo, hi), t in zip(r.tpr_ci, r.tpr))
     h = rng.normal(size=1000)
     assert (h > threshold_at_fpr(h)).mean() <= 0.01
+
+
+def test_mpt_bias_is_restored(tmp_path):
+    """PhoGPT có bias nhưng bản MPT của transformers bỏ qua; load_lm phải nạp lại đúng."""
+    import torch
+    from transformers import MptConfig, MptForCausalLM
+
+    from viguard.binoculars import load_lm
+
+    torch.manual_seed(0)
+    m = MptForCausalLM(MptConfig(d_model=32, n_heads=4, n_layers=2, vocab_size=50, max_seq_len=64)).eval()
+    n = 0
+    for mod in m.modules():
+        if isinstance(mod, (torch.nn.Linear, torch.nn.LayerNorm)) and mod is not m.lm_head:
+            size = mod.out_features if isinstance(mod, torch.nn.Linear) else mod.normalized_shape[0]
+            mod.bias = torch.nn.Parameter(torch.randn(size))
+            n += 1
+    assert n == 2 * 6 + 1
+    m.save_pretrained(tmp_path)
+    x = torch.arange(10)[None]
+    with torch.no_grad():
+        want, got = m(x).logits, load_lm(str(tmp_path), "cpu", torch.float32)(x).logits
+    assert torch.allclose(want, got, atol=1e-5)

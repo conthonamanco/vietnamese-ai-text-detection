@@ -85,7 +85,8 @@ code("""
 import glob
 from viguard.evaluate import score_table
 df = score_table([f"{OUT}/texts_clean.jsonl", f"{OUT}/texts_strip.jsonl"], glob.glob(f"{OUT}/scores_*.jsonl"))
-display(df.groupby(["attack", "normalized", "length", "version"])[["kgw", "ewd", "binoculars"]].median().unstack().round(2))
+cols = [c for c in ("kgw", "ewd", "binoculars") if c in df]   # thiếu HF_TOKEN thì chưa có binoculars
+display(df.groupby(["attack", "normalized", "length", "version"])[cols].median().unstack().round(2))
 """)
 code("""
 from viguard import config as C
