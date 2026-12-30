@@ -1,4 +1,4 @@
-"""Tạo notebook chạy thử: python notebooks/build_pilot.py"""
+"""Tạo notebook chạy thử: python scripts/build_pilot.py"""
 from pathlib import Path
 
 import nbformat as nbf
@@ -14,7 +14,8 @@ md("""
 1. Accelerator: **GPU T4 x2**. Bật Internet.
 2. Vào trang `vinai/PhoGPT-4B` và `vinai/PhoGPT-4B-Chat` trên Hugging Face, đăng nhập và đồng ý điều khoản.
 3. Add-ons → Secrets: thêm `HF_TOKEN` (quyền write nếu muốn sao lưu). Repo GitHub private thì thêm `GH_TOKEN`.
-4. Đặt `QUICK = True` để thử 4 bài, chạy được rồi mới đổi thành `False` và bấm **Save & Run All**.
+4. Đặt `QUICK = True` để thử 4 bài, chạy được rồi mới đổi thành `False` và bấm **Run All**. Save & Run All với T4 x2 hiện hay kẹt hàng chờ.
+5. Tải thư mục `outputs` về (hoặc đặt `HF_BACKUP`) trước khi tắt phiên.
 """)
 code("""
 QUICK = True                         # True: 4 bài. False: 50 bài
@@ -46,7 +47,7 @@ print([torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())])
 assert torch.cuda.device_count() == 2, "Chưa chọn GPU T4 x2"
 if int(transformers.__version__.split(".")[0]) >= 5:
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "transformers>=4.46,<5"], check=True)
-    print("Đã hạ transformers: Restart kernel rồi chạy lại từ đầu")
+    print("Đã hạ transformers cho các lệnh bên dưới, không cần restart")
 
 def run(*args):
     t = time.time()
@@ -105,7 +106,7 @@ for g in gens[:6]:
 
 nb.metadata = {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
                "language_info": {"name": "python"}}
-out = Path(__file__).with_name("00_pilot.ipynb")
+out = Path(__file__).parents[1] / "notebooks" / "00_pilot.ipynb"
 for i, c in enumerate(nb.cells):
     c["id"] = f"cell-{i}"
 nbf.write(nb, out)

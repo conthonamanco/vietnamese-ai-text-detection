@@ -1,56 +1,63 @@
 # ViGuard
 
-So sánh watermark và phát hiện tự động cho văn bản AI tiếng Việt, theo độ dài và tấn công Unicode, kèm một bộ kết hợp hai hướng. Đồ án môn Nhập môn Xử lý ngôn ngữ tự nhiên.
+Phát hiện văn bản tiếng Việt do AI viết: so sánh **watermark** với **phát hiện tự động**, và kết hợp hai hướng. Đồ án môn Nhập môn Xử lý ngôn ngữ tự nhiên, phát triển từ bài *Watermark vs. Automatic Detection* (Uchendu, ACL Industry 2026).
 
-- Kế hoạch: [PLAN.md](PLAN.md)
-- Việc từng người theo ngày: [TASKS.md](TASKS.md)
+**Bài toán.** Đầu vào là một đoạn văn tiếng Việt, đầu ra là *người viết* hoặc *AI viết*. Nhóm khảo sát:
 
-## Bắt đầu (Kaggle)
+1. Hướng nào đáng tin hơn khi văn bản ngắn, từ 25 đến 400 token?
+2. Mỗi hướng chịu được đến đâu khi văn bản bị bỏ dấu, gõ lỗi Telex, đổi dạng Unicode hoặc thay ký tự nhìn giống?
+3. Kết hợp hai hướng có tốt hơn dùng riêng từng hướng không?
 
-1. Đăng nhập Hugging Face, vào [PhoGPT-4B](https://huggingface.co/vinai/PhoGPT-4B) và [PhoGPT-4B-Chat](https://huggingface.co/vinai/PhoGPT-4B-Chat), đồng ý điều khoản. Mỗi thành viên phải tự làm.
-2. Tạo token Hugging Face, lưu vào Kaggle Secrets với tên `HF_TOKEN`. **Không ghi token vào code.**
-3. Import `notebooks/00_pilot.ipynb` vào Kaggle, chọn **GPU T4 x2**, bật Internet. Repo private thì thêm `GH_TOKEN` (chỉ quyền đọc) vào Kaggle Secrets.
-4. Chạy với `QUICK = True`. Ổn thì đổi thành `False` rồi bấm **Save & Run All**.
+## Phương pháp
 
-## Các lệnh
+| Thành phần | Lựa chọn |
+|---|---|
+| Sinh văn bản | Qwen2.5-3B-Instruct |
+| Watermark | KGW, EWD |
+| Phát hiện tự động | Binoculars (cặp PhoGPT-4B), mDeBERTa-v3-base fine-tune |
+| Kết hợp (ViGuard) | Chuẩn hoá Unicode + logistic regression trên điểm hai hướng và độ dài |
+| Độ đo | TPR tại FPR 1%, AUROC, khoảng tin cậy bootstrap |
 
-Đặt `PYTHONPATH=src` trước khi chạy.
+## Dữ liệu
 
-```bash
-# Dữ liệu: docs.jsonl, classifier.jsonl, faid.jsonl (một người chạy, chia sẻ cho cả nhóm)
-python -m viguard.data --out outputs
+| Nguồn | Vai trò | Số lượng |
+|---|---|---|
+| [Tin tức VietBinoculars](https://huggingface.co/datasets/trieunh/vietnamese.human.ai.news.sets) | Bài người viết | 2.300 |
+| Nhóm tự sinh | Bài AI, có và không watermark | 2.000 |
+| Tin tức VietBinoculars, người viết và Sailor2 | Fine-tune mDeBERTa | 4.000 |
+| [FAIDSet](https://huggingface.co/datasets/ngocminhta/FAIDSet) | Đo báo nhầm trên văn bản học thuật | tối đa 1.000 đoạn |
 
-# Sinh văn bản: mỗi người một --shard (0-3), mỗi GPU một --part
-python -m viguard.generate --docs outputs/docs.jsonl --shard 0 --part 0 --parts 2 --out outputs/gen_s0_0.jsonl
-python -m viguard.generate --docs outputs/docs.jsonl --shard 0 --part 1 --parts 2 --out outputs/gen_s0_1.jsonl
+Dữ liệu và mô hình không nằm trong repo. Code tự tải hoặc tạo lại.
 
-# Ghép bài, tạo 4 bản tấn công
-python -m viguard.texts --docs outputs/docs.jsonl --gen "outputs/gen_s*.jsonl" --out outputs
+## Cấu trúc
 
-# Fine-tune mDeBERTa
-python -m viguard.classifier --data outputs/classifier.jsonl --out outputs/mdeberta
-
-# Chấm điểm: watermark | binoculars | mdeberta
-python -m viguard.score --texts outputs/texts_clean.jsonl --shard 0 --detector binoculars --out outputs/scores_clean_binoculars_s0.jsonl
-python -m viguard.score --texts outputs/texts_nfd.jsonl --detector mdeberta --checkpoint outputs/mdeberta --out outputs/scores_nfd_mdeberta.jsonl
+```
+src/viguard/   dữ liệu, sinh văn bản, watermark, bộ phát hiện, tấn công, đánh giá
+notebooks/     notebook chạy trên Kaggle
+scripts/       mã tạo ra các notebook
+tests/         kiểm thử
 ```
 
-Lệnh sinh và chấm chạy lại sẽ tự bỏ qua bài đã xong. Các hàm tính ngưỡng, độ đo, khoảng tin cậy và ViGuard nằm trong `src/viguard/evaluate.py`.
+## Chạy
 
-## Quy ước
+**Trên Kaggle** (GPU T4 x2, bật Internet): import notebook rồi bấm *Run All*.
 
-- `H`: người viết. `U`: AI không watermark. `W`: AI có watermark.
-- Mọi điểm: **càng cao càng nghiêng về AI**. Binoculars đã được đổi dấu.
-- KGW và EWD chấm trên **cùng** bản `W`, vì hai cách này sinh văn bản như nhau và chỉ khác ở bước phát hiện.
-- Watermark được viết lại, không trộn với văn bản sinh từ MarkLLM.
+- `00_pilot.ipynb`: chạy thử toàn bộ quy trình trên 4 hoặc 50 bài. Cần `HF_TOKEN` trong Kaggle Secrets và quyền truy cập [PhoGPT-4B](https://huggingface.co/vinai/PhoGPT-4B), [PhoGPT-4B-Chat](https://huggingface.co/vinai/PhoGPT-4B-Chat).
+- `01_generate.ipynb`: sinh bộ văn bản AI, chia 4 phần.
 
-## Kiểm thử
+**Kiểm thử trên máy:**
 
 ```bash
 pip install -r requirements.txt
 pytest tests
 ```
 
-## Nguồn
+Từng bước có thể chạy riêng bằng `python -m viguard.<module> --help` với `PYTHONPATH=src`. Các module: `data`, `generate`, `check_gen`, `texts`, `classifier`, `score`.
 
-Watermark: Kirchenbauer et al. (2023), Lu et al. (2024), tham khảo mã [MarkLLM](https://github.com/THU-BPM/MarkLLM) (Apache-2.0). Binoculars: [Hans et al. (2024)](https://github.com/ahans30/Binoculars), cặp PhoGPT theo [VietBinoculars](https://arxiv.org/abs/2509.26189). Dữ liệu: [tin tức VietBinoculars](https://huggingface.co/datasets/trieunh/vietnamese.human.ai.news.sets) (Apache-2.0), [FAIDSet](https://huggingface.co/datasets/ngocminhta/FAIDSet) (MIT).
+## Đóng góp
+
+Đọc [CONTRIBUTING.md](CONTRIBUTING.md) trước khi sửa code.
+
+## Tham khảo
+
+KGW (Kirchenbauer et al., 2023) và EWD (Lu et al., 2024), viết lại theo [MarkLLM](https://github.com/THU-BPM/MarkLLM). [Binoculars](https://github.com/ahans30/Binoculars) (Hans et al., 2024), cặp mô hình theo [VietBinoculars](https://arxiv.org/abs/2509.26189).

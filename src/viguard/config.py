@@ -21,10 +21,12 @@ WM_GAMMA = 0.5
 WM_DELTA = 2.0
 WM_KEY = 15485863
 
-# Bài gốc để sinh AI. "base" sinh trước, "extra" chỉ sinh khi còn thời gian.
-AI_BASE = {"train": 150, "dev": 100, "test": 350}
-AI_EXTRA = {"train": 150, "dev": 100, "test": 150}
+# 1.000 bài gốc để sinh AI (chốt 31/12 sau chạy thử). "extra" để dành nếu cần sinh thêm.
+AI_BASE = {"train": 300, "dev": 200, "test": 500}
+AI_EXTRA = {"train": 0, "dev": 0, "test": 0}
 HUMAN = {"train": 300, "dev": 1000, "test": 1000}
 N_SHARDS = 4
+# Đổi seed, quy mô hoặc cách lọc thì phải tính lại (data.fingerprint)
+DOCS_FINGERPRINT = "8f254fcdc4f0e17e"
 
 TARGET_FPR = 0.01

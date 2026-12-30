@@ -8,7 +8,7 @@ from transformers import AutoModelForCausalLM, LogitsProcessorList
 
 from . import config as C
 from .data import load_tokenizer
-from .io_utils import append_jsonl, push, read_jsonl, resume
+from .io_utils import append_jsonl, pull, push, read_jsonl, resume
 from .textnorm import CJK, clean
 from .watermark import GreenList, WatermarkProcessor
 
@@ -23,6 +23,14 @@ def cjk_token_ids(tok):
     Chữ bị tách thành token lẻ byte thì không chặn được ở đây, quality_issue sẽ loại sau.
     """
     return [i for i, s in enumerate(tok.batch_decode([[i] for i in range(len(tok))])) if CJK.search(s)]
+
+
+def backup(path, repo_id):
+    """Sao lưu hỏng thì chỉ cảnh báo: file vẫn còn trong phiên, không đáng để dừng việc sinh."""
+    try:
+        push(path, repo_id)
+    except Exception as e:
+        print(f"CẢNH BÁO: chưa sao lưu được {path} ({type(e).__name__}). Nhớ tải file về.", flush=True)
 
 
 def build_prompt(tok, prompt):
@@ -60,6 +68,8 @@ def main():
 
     docs = [d for d in read_jsonl(a.docs) if d["tier"] == a.tier and (a.shard is None or d["shard"] == a.shard)]
     docs = docs[a.part::a.parts]
+    if a.push and pull(a.out, a.push):
+        print(f"[GPU {a.part}] đã lấy lại bản sao lưu", flush=True)
     done = resume(a.out, ("doc_id", "version"))
     todo = [(d, v) for v in ("U", "W") for d in docs if (d["doc_id"], v) not in done]
     print(f"[GPU {a.part}] còn {len(todo)} bài, đã xong {len(done)}", flush=True)
@@ -90,10 +100,10 @@ def main():
             rate = made * (C.NEW_TOKENS + 30) / (time.time() - start)
             print(f"[GPU {a.part}] {made}/{len(todo)} | {rate:.1f} token/giây", flush=True)
             if a.push and since_push >= 48:
-                push(a.out, a.push)
+                backup(a.out, a.push)
                 since_push = 0
     if a.push:
-        push(a.out, a.push)
+        backup(a.out, a.push)
 
 
 if __name__ == "__main__":

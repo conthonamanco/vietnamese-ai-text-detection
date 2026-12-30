@@ -148,3 +148,40 @@ def test_mpt_bias_is_restored(tmp_path):
     with torch.no_grad():
         want, got = m(x).logits, load_lm(str(tmp_path), "cpu", torch.float32)(x).logits
     assert torch.allclose(want, got, atol=1e-5)
+
+
+def test_check_gen_accepts_complete_shard_and_reports_problems(tok, monkeypatch):
+    from viguard import check_gen
+
+    monkeypatch.setattr(check_gen, "quality_issue", lambda t: "cjk" if CJK.search(t) else None)
+    monkeypatch.setattr(check_gen, "score_text", lambda t, c, *_: {"100": {"kgw": 5.0 if t.startswith("dấu") else 0.0}})
+    docs = [{"doc_id": f"d{i}", "tier": "base", "shard": i % 2} for i in range(40)]
+    docs.append({"doc_id": "h", "tier": "human_only", "shard": 0})
+    gens = [{"doc_id": f"d{i}", "version": v, "text": ("dấu " if v == "W" else "") + article(i, 300)}
+            for i in range(0, 40, 2) for v in ("U", "W")]
+    run = lambda g: check_gen.check(docs, g, 0, tok, None)[1]
+    assert run(gens) == []
+    assert "thiếu 1/40" in run(gens[1:])[0]
+    assert "lặp" in run(gens + gens[:1])[0]
+    assert "không thuộc shard" in run(gens + [{**gens[0], "doc_id": "d1"}])[0]
+    assert "10%" in run([{**g, "text": g["text"] + " 经验"} if i < 6 else g for i, g in enumerate(gens)])[0]
+    assert "watermark" in run([{**g, "text": g["text"].replace("dấu", "chữ", 1)} for g in gens])[0]
+
+
+def test_failed_backup_does_not_stop_generation(monkeypatch, capsys):
+    from viguard import generate
+
+    def boom(*_):
+        raise OSError("mất mạng")
+
+    monkeypatch.setattr(generate, "push", boom)
+    generate.backup("gen.jsonl", "x/y")
+    assert "chưa sao lưu" in capsys.readouterr().out
+
+
+def test_fingerprint_changes_with_content():
+    from viguard.data import fingerprint
+
+    docs = [{"doc_id": "1", "shard": 0}]
+    assert fingerprint(docs) == fingerprint([{"shard": 0, "doc_id": "1"}])
+    assert fingerprint(docs) != fingerprint([{"doc_id": "1", "shard": 1}])

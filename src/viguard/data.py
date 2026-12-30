@@ -1,6 +1,7 @@
 """Tải, lọc, chia dữ liệu. Chia tập theo bài gốc TRƯỚC khi sinh văn bản."""
 import argparse
 import hashlib
+import json
 import random
 
 from . import config as C
@@ -130,10 +131,16 @@ def build_faid(tok, n_docs=1000, min_tokens=200, seed=C.SEED):
     return out[:n_docs]
 
 
+def fingerprint(docs):
+    """Dấu vân tay của docs, để 4 người chắc chắn đang dùng cùng một bộ."""
+    return hashlib.sha256(json.dumps(docs, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--out", default="data")
     p.add_argument("--pilot", type=int, default=0, help="chỉ tạo N bài chạy thử, chia 4 shard")
+    p.add_argument("--docs-only", action="store_true", help="chỉ tạo docs.jsonl, đủ cho bước sinh")
     a = p.parse_args()
     tok, seen = load_tokenizer(), set()
     news = news_rows("validation.parquet")
@@ -144,7 +151,12 @@ def main():
         print(f"pilot: {len(docs)} bài")
         return
     docs = build_docs(news, tok, seen)
+    if fingerprint(docs) != C.DOCS_FINGERPRINT:
+        raise SystemExit(f"docs.jsonl khác bản của nhóm ({fingerprint(docs)}). Dừng lại, báo nhóm trước khi sinh.")
     write_jsonl(f"{a.out}/docs.jsonl", docs)
+    print(f"docs {len(docs)} bài, khớp bản của nhóm ({C.DOCS_FINGERPRINT})")
+    if a.docs_only:
+        return
     clf = build_classifier(news_rows("train.parquet"), seen)
     write_jsonl(f"{a.out}/classifier.jsonl", clf)
     faid = build_faid(tok)

@@ -1,4 +1,5 @@
-# Dữ liệu đầy đủ, mô hình, PDF của đề và paper không đưa lên GitHub
+# Ghi chú nội bộ, dữ liệu đầy đủ, mô hình, PDF của đề và paper không đưa lên GitHub
+/notes/
 *.pdf
 !report/*.pdf
 /data/*

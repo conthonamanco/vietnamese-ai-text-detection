@@ -50,6 +50,25 @@ def resume(path, keys):
     return {tuple(r[k] for k in keys) for r in rows}
 
 
+def pull(path, repo_id, token=None):
+    """Lấy lại file đã sao lưu nếu phiên mới chưa có. Trả về True nếu lấy được."""
+    import shutil
+
+    from huggingface_hub import hf_hub_download
+    from huggingface_hub.utils import EntryNotFoundError, RepositoryNotFoundError
+
+    path = Path(path)
+    if path.exists():
+        return False
+    try:
+        cached = hf_hub_download(repo_id, path.name, repo_type="dataset", token=token)
+    except (EntryNotFoundError, RepositoryNotFoundError):
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(cached, path)
+    return True
+
+
 def push(path, repo_id, token=None):
     """Đẩy một file lên kho dataset private trên Hugging Face."""
     from huggingface_hub import HfApi
