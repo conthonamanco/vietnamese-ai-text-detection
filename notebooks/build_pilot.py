@@ -14,11 +14,11 @@ md("""
 1. Accelerator: **GPU T4 x2**. Bật Internet.
 2. Vào trang `vinai/PhoGPT-4B` và `vinai/PhoGPT-4B-Chat` trên Hugging Face, đăng nhập và đồng ý điều khoản.
 3. Add-ons → Secrets: thêm `HF_TOKEN` (quyền write nếu muốn sao lưu). Repo GitHub private thì thêm `GH_TOKEN`.
-4. Sửa `REPO` ở ô dưới. Đặt `QUICK = True` để thử 4 bài, chạy được rồi mới đổi thành `False` và bấm **Save & Run All**.
+4. Đặt `QUICK = True` để thử 4 bài, chạy được rồi mới đổi thành `False` và bấm **Save & Run All**.
 """)
 code("""
 QUICK = True                         # True: 4 bài. False: 50 bài
-REPO = "github.com/TEN-NHOM/viguard" # sửa lại
+REPO = "github.com/conthonamanco/vietnamese-ai-text-detection"
 HF_BACKUP = None                     # ví dụ "ten-cua-ban/viguard-data" (private)
 
 import os, subprocess, sys, time

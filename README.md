@@ -9,7 +9,7 @@ So sánh watermark và phát hiện tự động cho văn bản AI tiếng Việ
 
 1. Đăng nhập Hugging Face, vào [PhoGPT-4B](https://huggingface.co/vinai/PhoGPT-4B) và [PhoGPT-4B-Chat](https://huggingface.co/vinai/PhoGPT-4B-Chat), đồng ý điều khoản. Mỗi thành viên phải tự làm.
 2. Tạo token Hugging Face, lưu vào Kaggle Secrets với tên `HF_TOKEN`. **Không ghi token vào code.**
-3. Import `notebooks/00_pilot.ipynb` vào Kaggle, chọn **GPU T4 x2**, bật Internet, sửa `REPO`.
+3. Import `notebooks/00_pilot.ipynb` vào Kaggle, chọn **GPU T4 x2**, bật Internet. Repo private thì thêm `GH_TOKEN` (chỉ quyền đọc) vào Kaggle Secrets.
 4. Chạy với `QUICK = True`. Ổn thì đổi thành `False` rồi bấm **Save & Run All**.
 
 ## Các lệnh
