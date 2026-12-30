@@ -1,0 +1,16 @@
+# Dữ liệu đầy đủ, mô hình, PDF của đề và paper không đưa lên GitHub
+*.pdf
+!report/*.pdf
+/data/*
+!/data/samples/
+/outputs/
+*.parquet
+*.safetensors
+*.bin
+*.pt
+.env
+kaggle.json
+__pycache__/
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/

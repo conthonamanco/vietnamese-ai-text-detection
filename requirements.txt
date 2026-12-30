@@ -1,0 +1,14 @@
+torch
+transformers>=4.46,<5
+accelerate
+numpy
+pandas
+pyarrow
+scikit-learn
+matplotlib
+huggingface_hub
+sentencepiece
+protobuf
+einops
+bitsandbytes
+pytest
