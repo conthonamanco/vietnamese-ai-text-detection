@@ -209,3 +209,26 @@ def test_classifier_trains_saves_and_reports(tok, tmp_path, monkeypatch):
     assert set(res["valid_sailor2"]) == {f"{n} từ" for n in K.WORDS}
     assert res["dev_qwen"]["số bài gốc"] == 2  # không đụng tới tập test
     assert all(0 <= v <= 1 for k, v in res["dev_qwen"].items() if k != "số bài gốc")
+
+
+def test_check_scores_finds_missing_and_reversed():
+    import pandas as pd
+
+    from viguard.check_scores import check
+
+    rows = [{"uid": f"{i}{v}", "split": "dev", "attack": "clean", "version": v, "length": 400,
+             "kgw": 5.0 * (v == "W") + i / 100, "binoculars": -1.0 * (v == "H") + i / 100}
+            for i in range(10) for v in "HUW"]
+    df = pd.DataFrame(rows)
+    assert check(df, ("kgw", "binoculars"))[1] == []
+    assert "ngược chiều" in check(df.assign(binoculars=-df.binoculars), ("kgw", "binoculars"))[1][0]
+    df.loc[0, "kgw"] = None
+    assert "thiếu 1/30" in check(df, ("kgw", "binoculars"))[1][0]
+
+
+def test_faid_rows_have_cuts_and_shards(tok):
+    from viguard.texts import faid_rows
+
+    rows = faid_rows([{"doc_id": f"faid-{i}", "text": article(i, 200)} for i in range(5)], tok)
+    assert [r["shard"] for r in rows] == [0, 1, 2, 3, 0]
+    assert all(len(r["text"]) == max(r["cuts"].values()) and "400" not in r["cuts"] for r in rows)

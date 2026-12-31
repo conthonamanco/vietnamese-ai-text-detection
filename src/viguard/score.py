@@ -1,5 +1,6 @@
 """Chấm điểm một bảng văn bản bằng một bộ phát hiện. Chạy lại sẽ bỏ qua bài đã xong."""
 import argparse
+import glob
 import time
 
 import torch
@@ -31,7 +32,7 @@ def load_detector(name, checkpoint=None):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--texts", required=True)
+    p.add_argument("--texts", nargs="+", required=True, help="một hoặc nhiều file, dùng được dấu *")
     p.add_argument("--out", required=True)
     p.add_argument("--detector", required=True, choices=("watermark", "binoculars", "mdeberta"))
     p.add_argument("--checkpoint", default=None, help="thư mục mDeBERTa đã fine-tune")
@@ -39,8 +40,11 @@ def main():
     a = p.parse_args()
     if a.detector == "mdeberta" and not a.checkpoint:
         p.error("mdeberta cần --checkpoint")
+    files = [f for pat in a.texts for f in sorted(glob.glob(pat))]
+    if not files:
+        p.error("không thấy file văn bản nào")
     done = resume(a.out, ("uid",))
-    rows = [r for r in read_jsonl(a.texts) if not r.get("reuse_of") and (r["uid"],) not in done
+    rows = [r for f in files for r in read_jsonl(f) if not r.get("reuse_of") and (r["uid"],) not in done
             and (a.shard is None or r["shard"] == a.shard)]
     print(f"{a.detector}: còn {len(rows)} bài", flush=True)
     if not rows:

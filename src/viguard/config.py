@@ -7,6 +7,7 @@ GEN_MODEL = "Qwen/Qwen2.5-3B-Instruct"
 OBSERVER_MODEL = "vinai/PhoGPT-4B"
 PERFORMER_MODEL = "vinai/PhoGPT-4B-Chat"
 CLASSIFIER_MODEL = "microsoft/mdeberta-v3-base"
+CLASSIFIER_SHA = "539a85ea5da25416"  # trọng số cả nhóm dùng chung (sha256 của model.safetensors)
 
 NEWS_REPO = "trieunh/vietnamese.human.ai.news.sets"
 FAID_REPO = "ngocminhta/FAIDSet"

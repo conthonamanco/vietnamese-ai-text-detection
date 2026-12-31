@@ -2,6 +2,7 @@
 import argparse
 import glob
 
+from . import config as C
 from .attacks import ATTACKS, attack
 from .data import length_cuts, load_tokenizer
 from .io_utils import read_jsonl, write_jsonl
@@ -50,15 +51,34 @@ def attack_rows(rows, name, seed=42):
     return out
 
 
+def faid_rows(rows, tok):
+    """Luận văn người viết, chỉ để đo báo nhầm khi đổi miền."""
+    out = []
+    for i, r in enumerate(rows):
+        cuts = length_cuts(r["text"], tok)
+        out.append({"uid": uid(r["doc_id"], "H"), "doc_id": r["doc_id"], "version": "H", "split": "faid",
+                    "shard": i % C.N_SHARDS, "attack": "clean", "normalized": False,
+                    "text": r["text"][:max(cuts.values())], "cuts": cuts})
+    return out
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--docs", required=True)
     p.add_argument("--gen", nargs="+", required=True, help="các file gen_*.jsonl, dùng được dấu *")
     p.add_argument("--out", required=True)
     p.add_argument("--attack-split", default="test")
+    p.add_argument("--shard", type=int, default=None, help="chỉ lấy phần của một shard")
+    p.add_argument("--faid", default=None, help="faid.jsonl")
     a = p.parse_args()
     gens = [g for pat in a.gen for f in sorted(glob.glob(pat)) for g in read_jsonl(f)]
-    rows, dropped = clean_rows(read_jsonl(a.docs), gens, load_tokenizer())
+    if not gens:
+        p.error("không thấy bài AI nào trong --gen")
+    tok = load_tokenizer()
+    mine = lambda rs: [r for r in rs if a.shard is None or r["shard"] == a.shard]
+    rows, dropped = clean_rows(mine(read_jsonl(a.docs)), gens, tok)
+    if a.faid:
+        write_jsonl(f"{a.out}/texts_faid.jsonl", mine(faid_rows(read_jsonl(a.faid), tok)))
     write_jsonl(f"{a.out}/texts_clean.jsonl", rows)
     write_jsonl(f"{a.out}/dropped.jsonl", [{"doc_id": k, "reason": v} for k, v in dropped.items()])
     target = [r for r in rows if r["split"] == a.attack_split]

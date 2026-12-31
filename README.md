@@ -52,7 +52,7 @@ pip install -r requirements.txt
 pytest tests
 ```
 
-Từng bước có thể chạy riêng bằng `python -m viguard.<module> --help` với `PYTHONPATH=src`. Các module: `data`, `generate`, `check_gen`, `texts`, `classifier`, `score`.
+Từng bước có thể chạy riêng bằng `python -m viguard.<module> --help` với `PYTHONPATH=src`. Các module: `data`, `generate`, `check_gen`, `texts`, `classifier`, `score`, `check_scores`.
 
 ## Đóng góp
 
