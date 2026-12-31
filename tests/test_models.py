@@ -185,3 +185,27 @@ def test_fingerprint_changes_with_content():
     docs = [{"doc_id": "1", "shard": 0}]
     assert fingerprint(docs) == fingerprint([{"shard": 0, "doc_id": "1"}])
     assert fingerprint(docs) != fingerprint([{"doc_id": "1", "shard": 1}])
+
+
+def test_classifier_trains_saves_and_reports(tok, tmp_path, monkeypatch):
+    from viguard import classifier as K  # nạp trước để có bản vá torch.jit
+
+    from transformers import AutoModelForSequenceClassification, DebertaV2Config
+
+    base, out = tmp_path / "base", tmp_path / "out"
+    AutoModelForSequenceClassification.from_config(DebertaV2Config(
+        vocab_size=len(tok), hidden_size=16, intermediate_size=32, num_hidden_layers=1, num_attention_heads=2,
+        type_vocab_size=0, relative_attention=True, position_biased_input=False)).save_pretrained(base)
+    tok.save_pretrained(base)
+    rows = [{"split": s, "label": i % 2, "text": article(i, 400) if i % 2 else " ".join(["mưa"] * 400)}
+            for s, n in (("train", 8), ("valid", 4)) for i in range(n)]
+    K.train(rows, out, model_name=str(base), epochs=1, batch=4, micro=3)
+    docs = [{"doc_id": f"{s}{i}", "split": s, "shard": 0, "human_text": article(i, 420)}
+            for s in ("dev", "test") for i in range(2)]
+    gens = [{"doc_id": d["doc_id"], "version": v, "text": article(50 + i, 420)}
+            for i, d in enumerate(docs) for v in "UW"]
+    monkeypatch.setattr("viguard.data.load_tokenizer", lambda: tok)
+    res = K.report(out, rows, docs, gens)
+    assert set(res["valid_sailor2"]) == {f"{n} từ" for n in K.WORDS}
+    assert res["dev_qwen"]["số bài gốc"] == 2  # không đụng tới tập test
+    assert all(0 <= v <= 1 for k, v in res["dev_qwen"].items() if k != "số bài gốc")
