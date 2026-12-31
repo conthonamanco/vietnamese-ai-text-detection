@@ -15,7 +15,7 @@ Phát hiện văn bản tiếng Việt do AI viết: so sánh **watermark** vớ
 | Sinh văn bản | Qwen2.5-3B-Instruct |
 | Watermark | KGW, EWD |
 | Phát hiện tự động | Binoculars (cặp PhoGPT-4B), mDeBERTa-v3-base fine-tune |
-| Kết hợp (ViGuard) | Chuẩn hoá Unicode + logistic regression trên điểm hai hướng và độ dài |
+| Kết hợp (ViGuard) | Chuẩn hoá Unicode + logistic regression trên điểm EWD, Binoculars, mDeBERTa và độ dài; học từ cả bài AI có và không watermark |
 | Độ đo | TPR tại FPR 1%, AUROC, khoảng tin cậy bootstrap |
 
 ## Dữ liệu
@@ -57,6 +57,13 @@ tests/         kiểm thử
 - `00_pilot` và `03_score` cần `HF_TOKEN` trong Kaggle Secrets và quyền truy cập [PhoGPT-4B](https://huggingface.co/vinai/PhoGPT-4B), [PhoGPT-4B-Chat](https://huggingface.co/vinai/PhoGPT-4B-Chat).
 - `03_score` cần file kết quả của `01_generate` và `02_mdeberta` trong mục Input. Nếu tự fine-tune lại mDeBERTa, cập nhật `CLASSIFIER_SHA` trong `src/viguard/config.py`.
 
+**Gộp điểm và xuất bảng, biểu đồ** (trên máy, không cần GPU): đặt các file `scores_s*.zip` vào `outputs/scores/` rồi chạy với `PYTHONPATH=src`:
+
+```bash
+python -m viguard.report           # xem thử trên dev
+python -m viguard.report --final   # kết quả trên test, cần đủ 4 shard
+```
+
 **Kiểm thử trên máy:**
 
 ```bash
@@ -64,7 +71,7 @@ pip install -r requirements.txt
 pytest tests
 ```
 
-Từng bước có thể chạy riêng bằng `python -m viguard.<module> --help` với `PYTHONPATH=src`. Các module: `data`, `generate`, `check_gen`, `texts`, `classifier`, `score`, `check_scores`.
+Từng bước có thể chạy riêng bằng `python -m viguard.<module> --help` với `PYTHONPATH=src`. Các module: `data`, `generate`, `check_gen`, `texts`, `classifier`, `score`, `check_scores`, `report`.
 
 ## Tham khảo
 

@@ -112,17 +112,19 @@ def test_evaluation_pipeline():
     rows = []
     for split, nh, na in (("train", 300, 150), ("dev", 1000, 100), ("test", 1000, 350)):
         for i in range(nh):
-            for v in ("H", "W") if i < na else ("H",):
+            for v in "HUW" if i < na else "H":
                 for n in (25, 400):
                     s = v == "W"
                     rows.append(dict(uid="", doc_id=f"{split}{i}", version=v, split=split, attack="clean",
                                      normalized=False, length=n, ewd=rng.normal(s * n ** .5 / 5),
-                                     binoculars=rng.normal(s * 2)))
+                                     binoculars=rng.normal(2 * (v != "H")), mdeberta=rng.normal(v != "H")))
     df = add_fusion(pd.DataFrame(rows))
     r = evaluate(df, "viguard").set_index("length")
     assert (r.fpr < 0.03).all() and r.tpr[400] > r.tpr[25]
     assert r.tpr[400] > evaluate(df, "binoculars", ci=False).set_index("length").tpr[400]
     assert all(lo <= t <= hi for (lo, hi), t in zip(r.tpr_ci, r.tpr))
+    u = {d: evaluate(df, d, "U", ci=False).set_index("length").tpr[400] for d in ("viguard", "first_design", "ewd")}
+    assert u["viguard"] > u["first_design"] and u["viguard"] > u["ewd"]
     h = rng.normal(size=1000)
     assert (h > threshold_at_fpr(h)).mean() <= 0.01
 
@@ -232,3 +234,57 @@ def test_faid_rows_have_cuts_and_shards(tok):
     rows = faid_rows([{"doc_id": f"faid-{i}", "text": article(i, 200)} for i in range(5)], tok)
     assert [r["shard"] for r in rows] == [0, 1, 2, 3, 0]
     assert all(len(r["text"]) == max(r["cuts"].values()) and "400" not in r["cuts"] for r in rows)
+
+
+def fake_scores(shards=range(4), test_human=1000):
+    """Bảng điểm giả đủ mọi tập, tấn công và FAIDSet."""
+    import pandas as pd
+
+    rng, rows = np.random.default_rng(0), []
+
+    def add(doc, i, split, version, atk="clean", norm=False, lengths=(25, 50, 100, 200, 400)):
+        for n in lengths:
+            up = n ** .5 / 3
+            rows.append(dict(uid=f"{doc}|{version}|{atk}|{int(norm)}", doc_id=doc, version=version, split=split, attack=atk,
+                             normalized=norm, length=n, shard=i % 4, kgw=rng.normal(up * (version == "W")),
+                             ewd=rng.normal(up * (version == "W")), binoculars=rng.normal(up * (version != "H")),
+                             mdeberta=rng.normal(up * (version != "H"))))
+
+    for split, nh, na in (("train", 300, 300), ("dev", 1000, 200), ("test", test_human, 100)):
+        for i in range(nh):
+            for v in "HUW" if i < na else "H":
+                add(f"{split}{i}", i, split, v)
+                if split == "test" and i < na:
+                    for atk in ("homoglyph", "nfd", "strip", "telex"):
+                        for norm in (False, True):
+                            add(f"{split}{i}", i, split, v, atk, norm)
+    for i in range(200):
+        add(f"faid{i}", i, "faid", "H", lengths=(25, 50, 100, 200))
+    df = pd.DataFrame(rows)
+    return df[df.shard.isin(shards)].reset_index(drop=True)
+
+
+def test_report_opens_test_only_with_all_shards():
+    import pandas as pd
+
+    from viguard.report import problems
+
+    full = fake_scores()
+    assert not problems(full, final=True)
+    one = full[full.shard == 2]
+    assert not problems(one, final=False)
+    assert any("thiếu shard [0, 1, 3]" in e for e in problems(one, final=True))
+    assert any("trùng" in e for e in problems(pd.concat([one, one]), final=False))
+
+
+def test_report_writes_tables_and_figure(tmp_path):
+    from viguard.report import build
+
+    m, diff = build(fake_scores(), str(tmp_path / "final"))
+    names = {p.name for p in (tmp_path / "final").iterdir()}
+    assert {"metrics.csv", "false_alarms.csv", "viguard_gain.csv", "fig_length.pdf", "table_clean.tex",
+            "table_attack_tpr.tex", "table_attack_fpr.tex", "table_attack_tpr_unwatermarked.tex", "summary.csv", "table_ablation.tex", "table_domain.tex"} <= names
+    assert "--" not in (tmp_path / "final/table_attack_tpr.tex").read_text(encoding="utf-8")
+    assert len(m) == 2 * 10 * 45 and all(lo <= d <= hi for (lo, hi), d in zip(diff.diff_ci, diff["diff"]))
+    m, _ = build(fake_scores([2]), str(tmp_path / "dev"), split="dev")
+    assert set(m.attack) == {"clean"} and not (tmp_path / "dev/false_alarms.csv").exists()
