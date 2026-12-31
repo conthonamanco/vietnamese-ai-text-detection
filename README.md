@@ -27,7 +27,12 @@ Phát hiện văn bản tiếng Việt do AI viết: so sánh **watermark** vớ
 | Tin tức VietBinoculars, người viết và Sailor2 | Fine-tune mDeBERTa | 4.000 |
 | [FAIDSet](https://huggingface.co/datasets/ngocminhta/FAIDSet) | Đo báo nhầm trên văn bản học thuật | tối đa 1.000 đoạn |
 
-Dữ liệu và mô hình không nằm trong repo. Code tự tải hoặc tạo lại.
+Bài gốc được chia tập trước khi sinh văn bản. Mỗi bài gốc sinh ra một bản có và một bản không có watermark.
+
+| | Train | Dev | Test |
+|---|---|---|---|
+| Bài người viết | 300 | 1.000 | 1.000 |
+| Bài AI | 600 | 400 | 1.000 |
 
 ## Cấu trúc
 
@@ -40,10 +45,17 @@ tests/         kiểm thử
 
 ## Chạy
 
-**Trên Kaggle** (GPU T4 x2, bật Internet): import notebook rồi bấm *Run All*.
+**Trên Kaggle** (GPU T4 x2, Persistence *Files only*, bật Internet): import notebook, sửa số shard nếu có rồi bấm *Run All*.
 
-- `00_pilot.ipynb`: chạy thử toàn bộ quy trình trên 4 hoặc 50 bài. Cần `HF_TOKEN` trong Kaggle Secrets và quyền truy cập [PhoGPT-4B](https://huggingface.co/vinai/PhoGPT-4B), [PhoGPT-4B-Chat](https://huggingface.co/vinai/PhoGPT-4B-Chat).
-- `01_generate.ipynb`: sinh bộ văn bản AI, chia 4 phần.
+| Notebook | Việc | Thời gian |
+|---|---|---|
+| `00_pilot.ipynb` | Chạy thử toàn bộ quy trình trên 4 hoặc 50 bài | khoảng 10 phút với 50 bài |
+| `01_generate.ipynb` | Sinh văn bản AI, chia 4 shard, mỗi shard 500 bài | khoảng 20 phút/shard |
+| `02_mdeberta.ipynb` | Fine-tune mDeBERTa | khoảng 25 phút |
+| `03_score.ipynb` | Chấm một shard bằng mọi bộ phát hiện, gồm bài sạch, 4 kiểu tấn công và FAIDSet | khoảng 35 phút/shard |
+
+- `00_pilot` và `03_score` cần `HF_TOKEN` trong Kaggle Secrets và quyền truy cập [PhoGPT-4B](https://huggingface.co/vinai/PhoGPT-4B), [PhoGPT-4B-Chat](https://huggingface.co/vinai/PhoGPT-4B-Chat).
+- `03_score` cần file kết quả của `01_generate` và `02_mdeberta` trong mục Input. Nếu tự fine-tune lại mDeBERTa, cập nhật `CLASSIFIER_SHA` trong `src/viguard/config.py`.
 
 **Kiểm thử trên máy:**
 
@@ -53,10 +65,6 @@ pytest tests
 ```
 
 Từng bước có thể chạy riêng bằng `python -m viguard.<module> --help` với `PYTHONPATH=src`. Các module: `data`, `generate`, `check_gen`, `texts`, `classifier`, `score`, `check_scores`.
-
-## Đóng góp
-
-Đọc [CONTRIBUTING.md](CONTRIBUTING.md) trước khi sửa code.
 
 ## Tham khảo
 
