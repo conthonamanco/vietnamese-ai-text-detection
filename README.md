@@ -41,6 +41,7 @@ src/viguard/   dữ liệu, sinh văn bản, watermark, bộ phát hiện, tấn
 notebooks/     notebook chạy trên Kaggle
 scripts/       mã tạo ra các notebook
 tests/         kiểm thử
+report/        báo cáo LaTeX theo mẫu ACL
 ```
 
 ## Chạy

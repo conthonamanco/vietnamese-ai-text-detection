@@ -16,7 +16,7 @@ from .evaluate import FUSIONS, add_fusion, evaluate, false_alarms, paired_diff, 
 
 NAMES = {"kgw": "KGW", "ewd": "EWD", "binoculars": "Binoculars", "mdeberta": "mDeBERTa", "viguard": "ViGuard"}
 ABLATIONS = {"viguard": "ViGuard", "lr_no_length": "w/o length", "no_wm": "w/o watermark", "no_bino": "w/o Binoculars",
-             "no_mdeberta": "w/o mDeBERTa", "first_design": "EWD+Bino., trained on W only"}
+             "no_mdeberta": "w/o mDeBERTa", "first_design": "First design (W only)"}
 ATTACK_NAMES = {"clean": "None", "homoglyph": "Homoglyph", "nfd": "NFD", "strip": "No diacritics", "telex": "Telex typos"}
 VERSIONS = {"W": "Watermarked AI", "U": "Unwatermarked AI"}
 # Màu cố định theo phương pháp, kèm ký hiệu riêng để đọc được khi in đen trắng
@@ -59,11 +59,19 @@ def pct(x):
     return "--" if pd.isna(x) else f"{100 * x:.1f}"
 
 
-def latex(header, rows):
+def latex(header, rows, groups=None):
+    """groups: [(tên nhóm, số cột)] in thành một dòng phía trên tiêu đề."""
     cols = "l" * sum(isinstance(c, str) for c in rows[0][:2]) if rows else "l"
     spec = cols + "r" * (len(header) - len(cols))
     line = lambda cells: " & ".join(str(c).replace("%", r"\%") for c in cells) + r" \\"
-    return "\n".join([rf"\begin{{tabular}}{{{spec}}}", r"\toprule", line(header), r"\midrule",
+    top = []
+    if groups:
+        start, rules = len(cols) + 1, []
+        for _, n in groups:
+            rules.append(rf"\cmidrule(lr){{{start}-{start + n - 1}}}")
+            start += n
+        top = [line([""] * len(cols) + [rf"\multicolumn{{{n}}}{{c}}{{{g}}}" for g, n in groups]), "".join(rules)]
+    return "\n".join([rf"\begin{{tabular}}{{{spec}}}", r"\toprule", *top, line(header), r"\midrule",
                       *map(line, rows), r"\bottomrule", r"\end{tabular}", ""])
 
 
@@ -75,9 +83,10 @@ class Num(float):
 
 def clean_table(m):
     g = m[(m.attack == "clean") & m.detector.isin(NAMES)].set_index(["version", "detector", "length"])
-    rows = [[VERSIONS[v], NAMES[d]] + [Num(g[c].get((v, d, n), np.nan)) for c in ("tpr", "auroc") for n in C.LENGTHS]
+    rows = [[v, NAMES[d]] + [Num(g[c].get((v, d, n), np.nan)) for c in ("tpr", "auroc") for n in C.LENGTHS]
             for v in VERSIONS for d in NAMES]
-    return latex(["Class", "Method"] + [f"{c}@{n}" for c in ("TPR", "AUC") for n in C.LENGTHS], rows)
+    return latex(["Class", "Method"] + [n for _ in "TA" for n in C.LENGTHS], rows,
+                 [("TPR@1%FPR", len(C.LENGTHS)), ("AUROC", len(C.LENGTHS))])
 
 
 def attack_table(m, col, length, version="W"):
@@ -89,8 +98,9 @@ def attack_table(m, col, length, version="W"):
 
 def ablation_table(m):
     g = m[m.attack == "clean"].set_index(["version", "detector", "length"]).tpr
-    return latex(["Variant"] + [f"{v}@{n}" for v in VERSIONS for n in C.LENGTHS],
-                 [[t] + [Num(g.get((v, d, n), np.nan)) for v in VERSIONS for n in C.LENGTHS] for d, t in ABLATIONS.items()])
+    return latex(["Variant"] + [n for _ in VERSIONS for n in C.LENGTHS],
+                 [[t] + [Num(g.get((v, d, n), np.nan)) for v in VERSIONS for n in C.LENGTHS] for d, t in ABLATIONS.items()],
+                 [(t, len(C.LENGTHS)) for t in VERSIONS.values()])
 
 
 def summary(m):
@@ -99,10 +109,19 @@ def summary(m):
     return t.assign(mean=t.mean(axis=1)).loc[list(dict.fromkeys([*NAMES, *FUSIONS]))]
 
 
+def summary_table(m):
+    """Bảng chính của báo cáo: trung bình 5 độ dài, phương pháp ở trên, ablation ở dưới."""
+    t, names = summary(m), {**NAMES, **{d: n for d, n in ABLATIONS.items() if d != "viguard"}}
+    rows = [[n] + [Num(t.loc[d, c]) for c in (*VERSIONS, "mean")] for d, n in names.items()]
+    text = latex(["Method", *VERSIONS, "Mean"], rows)
+    first = next(line for line in text.splitlines() if line.startswith(ABLATIONS["lr_no_length"]))
+    return text.replace(first, "\\midrule\n" + first)
+
+
 def domain_table(fa):
     g = fa.set_index(["split", "detector", "length"]).fpr
     lengths = [n for n in C.LENGTHS if n in set(fa[fa.split == "faid"].length)]
-    return latex(["Domain", "Method"] + [f"FPR@{n}" for n in lengths],
+    return latex(["Domain", "Method", *lengths],
                  [[t, NAMES[d]] + [Num(g.get((s, d, n), np.nan)) for n in lengths]
                   for s, t in (("test", "News"), ("faid", "Theses")) for d in NAMES])
 
@@ -154,7 +173,8 @@ def build(df, out, split="test", attack_length=200):
     m.to_csv(f"{out}/metrics.csv", index=False)
     summary(m).to_csv(f"{out}/summary.csv")
     diff.to_csv(f"{out}/viguard_gain.csv", index=False)
-    tables = {"table_clean": clean_table(m), "table_ablation": ablation_table(m)}
+    tables = {"table_clean": clean_table(m), "table_ablation": ablation_table(m),
+              "table_summary": summary_table(m)}
     if split == "test":
         fa = pd.concat([false_alarms(df, d, s) for s in ("test", "faid") for d in dets], ignore_index=True)
         fa.to_csv(f"{out}/false_alarms.csv", index=False)

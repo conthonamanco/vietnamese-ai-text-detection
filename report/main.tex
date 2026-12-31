@@ -1,0 +1,302 @@
+% !TeX program = xelatex
+% Overleaf: Menu > Compiler > XeLaTeX (cần cho tiếng Việt).
+% Theo acl_lualatex.tex trong https://github.com/acl-org/acl-style-files. Không đổi font, cỡ chữ, lề.
+% Giới hạn: 4 trang chính, tính đến hết mục "Data, Source Code and Notebooks". References và Appendix không tính.
+\documentclass[11pt]{article}
+\usepackage[final]{acl}
+\usepackage{microtype}
+\usepackage[english,bidi=default]{babel}
+\babelfont{rm}[Extension=.otf, UprightFont=*-Regular, BoldFont=*-Bold, ItalicFont=*-Italic,
+  BoldItalicFont=*-BoldItalic]{TeXGyreTermesX}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+% Chỗ còn thiếu. Trước khi nộp, tìm "\todo" trong file: phải không còn cái nào.
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+% Bảng và hình do "python -m viguard.report --final" tạo ra: chép cả thư mục results/ vào đây.
+\newcommand{\resulttable}[1]{\IfFileExists{results/#1.tex}{\input{results/#1}}{\todo{\detokenize{results/#1.tex}}}}
+\newcommand{\resultfigure}[2]{\IfFileExists{results/#1.pdf}{\includegraphics[width=#2]{results/#1.pdf}}%
+  {\fbox{\parbox[c][3.2cm]{0.9\linewidth}{\centering\todo{\detokenize{results/#1.pdf}}}}}}
+
+\title{Watermark or Automatic Detection? \\ Detecting Short and Perturbed Vietnamese AI-Generated Text}
+
+\author{Võ Nguyên Khoa \\ \todo{student ID} \And
+  \todo{Hoàng} \\ \todo{student ID} \And
+  \todo{An} \\ \todo{student ID} \And
+  \todo{Nhân} \\ \todo{student ID}}
+
+\begin{document}
+\maketitle
+
+% ---------------------------------------------------------------- Abstract (viết lại sau cùng)
+\begin{abstract}
+AI-generated text can be detected through a watermark embedded during generation or through automatic detectors that need no cooperation from the generator.
+A recent comparison found no overall winner, but it covered only English and had no human-written class.
+We compare the two approaches on Vietnamese news with human text, five lengths from 25 to 400 tokens, and four character-level attacks, two of which are specific to Vietnamese.
+All detectors are compared at a 1\% false positive rate.
+We also study ViGuard, a simple length-aware combination of both approaches.
+\todo{2--3 sentences with the main test results.}
+\end{abstract}
+
+% ---------------------------------------------------------------- 1 (Hoàng)
+\section{Introduction}
+Large language models write fluent Vietnamese, which makes automated misinformation and undisclosed AI writing cheap to produce.
+Two families of detectors exist.
+\emph{Watermarking} biases the generator towards a secret set of tokens and later tests for that bias \citep{kirchenbauer2023watermark}.
+\emph{Automatic detection} looks for statistical traces of machine text and works without access to the generator \citep{hans2024binoculars}.
+
+\citet{uchendu2026synthetic} compared the two and found that automatic detectors are better on short texts while watermarks better resist word-level edits.
+Three questions remain open.
+Both classes in that study were written by an LLM, so false alarms on human authors were not measured.
+Text length was represented by only two datasets, so it is unclear at how many tokens a watermark becomes reliable.
+And all texts were English, whereas Vietnamese diacritics and typing methods open up attacks that English does not have.
+
+We address these gaps with the following contributions:
+\begin{itemize}
+\setlength\itemsep{0pt}
+\item a controlled comparison on Vietnamese with human text, matched prompts and five text lengths;
+\item an evaluation under four character-level attacks, including diacritic removal and Telex typing errors, on both human and AI text;
+\item an analysis of ViGuard, which combines both approaches, showing where combining helps and where it costs.
+\end{itemize}
+
+% ---------------------------------------------------------------- 2 (Hoàng)
+\section{Problem Description}
+\paragraph{Task.} Given a Vietnamese passage of 25 to 400 tokens, output a score and a label, \textsc{human} or \textsc{ai}.
+The watermark detector also receives the secret key.
+We distinguish three kinds of text: human-written (\textbf{H}), AI-generated without a watermark (\textbf{U}) and AI-generated with one (\textbf{W}).
+A watermark can only reveal W by design, whereas an automatic detector should reveal both U and W.
+We therefore always report W and U separately.
+
+\begin{figure}[t]
+\centering
+\footnotesize
+\begin{tikzpicture}[
+  box/.style={draw=black!55, rounded corners=2pt, align=center, inner sep=3.5pt},
+  arr/.style={-{Stealth[length=4pt]}, black!65}]
+\node[box, text width=6.9cm, align=left] (in) {\textbf{Input:} ``[Giá tiêu hôm] nay tại Hà Nội vẫn duy trì ổn định ở mức 71.000 đồng/kg như ngày hôm qua\,\ldots''};
+\node[box, below=3mm of in] (norm) {Unicode normalization};
+\node[box, below=4mm of norm, xshift=-5mm] (bino) {Binoculars};
+\node[box, left=2mm of bino] (wm) {Watermark\\(EWD, key)};
+\node[box, right=2mm of bino] (clf) {mDeBERTa};
+\node[box, right=2mm of clf] (len) {Length};
+\node[box, below=4mm of bino, xshift=5mm] (lr) {Logistic regression, threshold at 1\% FPR};
+\node[box, below=3mm of lr] (out) {\textbf{Output:} \textsc{ai} \quad (true class: W)};
+\draw[arr] (in) -- (norm);
+\foreach \n in {wm,bino,clf,len} {\draw[arr] (norm) -- (\n.north); \draw[arr] (\n.south) -- (lr);}
+\draw[arr] (lr) -- (out);
+\end{tikzpicture}
+\caption{The task and the ViGuard pipeline, with a real passage from our development set (``[Pepper prices to]day in Hanoi remain stable at 71,000 VND/kg, as yesterday\,\ldots''). The bracketed prompt is removed before detection.}
+\label{fig:pipeline}
+\end{figure}
+
+Figure~\ref{fig:pipeline} shows an example.
+\paragraph{Scope.} We cover whole passages with a single author.
+Mixed human--AI text, paraphrasing, key theft, and identifying the generator are out of scope.
+
+% ---------------------------------------------------------------- 3 (An)
+\section{Related Work}
+\paragraph{Watermarking.} KGW \citep{kirchenbauer2023watermark} raises the probability of a pseudo-random ``green'' half of the vocabulary; EWD \citep{lu2024entropy} keeps the same generation step but weights tokens by entropy at detection time.
+Watermark evidence accumulates with length \citep{kirchenbauer2024reliability}, and robustness varies strongly across languages \citep{mohamed2025multilingual}.
+\paragraph{Automatic detection.} Binoculars \citep{hans2024binoculars} contrasts two language models without training.
+For Vietnamese, \citet{nguyen2025vietbinoculars} adapt it with PhoGPT models, and \citet{tran2024videtect} fine-tune encoders on student-style essays.
+\paragraph{Combination.} \citet{bahri2026improving} show that hybrid detectors can outperform either family.
+We do not claim the idea of combining as new; we test it on Vietnamese, at controlled lengths and under attack.
+
+% ---------------------------------------------------------------- 4 (An: watermark; Khoa: tự động, ViGuard)
+\section{Method}
+\paragraph{Watermark.} At each step, the previous token and the key select a green list holding a fraction $\gamma=0.5$ of the vocabulary, and $\delta=2$ is added to the logits of green tokens.
+For $T$ scored tokens, of which $g$ are green, KGW computes
+\begin{equation}
+z = \frac{g-\gamma T}{\sqrt{T\gamma(1-\gamma)}} .
+\end{equation}
+Since $z\le\sqrt{T}$ for $\gamma=0.5$, 25 tokens must be 90\% green to reach the usual threshold $z=4$, while 400 tokens need only 60\%.
+EWD replaces the counts with sums weighted by each token's spike entropy, so predictable tokens, which the watermark can hardly influence, count less.
+Both detectors read the same watermarked text.
+
+\paragraph{Automatic detectors.} Binoculars uses PhoGPT-4B and PhoGPT-4B-Chat \citep{nguyen2023phogpt} as observer and performer, following \citet{nguyen2025vietbinoculars}; we negate its ratio so that higher means AI.
+The second detector is mDeBERTa-v3-base \citep{he2023debertav3}, fine-tuned on human news and texts by Sailor2 \citep{dou2025sailor2}, never on our generator, so that it faces an unseen model at test time.
+
+\paragraph{ViGuard.} The input is first normalized: invisible characters are removed, Cyrillic and Greek look-alikes are mapped to Latin, and the text is composed to NFC.
+Diacritics are never removed.
+A logistic regression then combines the EWD, Binoculars and mDeBERTa scores, the log of the length, and the product of each score with that log, so that the weight of a detector may change with length.
+It is trained on H against both U and W with balanced class weights.
+Our first design used only EWD, Binoculars and length, and was trained on W only.
+On development data it all but ignored unwatermarked AI text, so we replaced it before opening the test set and keep it as an ablation.
+
+\begin{figure*}[t]
+\centering
+\resultfigure{fig_length}{0.92\textwidth}
+\caption{TPR@1\%FPR on clean test texts by length. Shaded areas are 95\% bootstrap intervals.}
+\label{fig:length}
+\end{figure*}
+
+% ---------------------------------------------------------------- 5 (Hoàng: dữ liệu; Nhân: độ đo)
+\section{Experimental Setup}
+\paragraph{Data.} Human texts come from the news collection of \citet{nguyen2025vietbinoculars}.
+We removed duplicates and markup and kept articles with at least 455 tokens.
+Qwen2.5-3B-Instruct \citep{qwen2025technical} receives the first 50 tokens of an article and writes a U and a W version with identical sampling settings.
+The prompt is removed from all three versions, which are then cut to 25, 50, 100, 200 and 400 tokens.
+Articles are split \emph{before} generation (Table~\ref{tab:data}).
+Qwen sometimes inserts Chinese characters into Vietnamese, so we block CJK tokens in both versions, and we drop a U--W pair if either text is repetitive or not Vietnamese (\todo{x of 1,000 pairs}).
+To test domain shift, we use up to 1,000 human-written thesis passages from FAIDSet \citep{ta2025faid}.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+ & Train & Dev & Test \\
+\midrule
+Human (H) & 300 & 1,000 & 1,000 \\
+AI, unwatermarked (U) & 300 & 200 & 500 \\
+AI, watermarked (W) & 300 & 200 & 500 \\
+\bottomrule
+\end{tabular}
+\caption{Texts per split before quality filtering. mDeBERTa is fine-tuned on a separate set of 2,000 human and 2,000 Sailor2 texts.}
+\label{tab:data}
+\end{table}
+
+\paragraph{Attacks.} On the test set we apply, to human and AI text alike:
+\textbf{homoglyph} (10\% of eligible Latin letters become Cyrillic look-alikes),
+\textbf{NFD} (diacritics are split into combining characters; the text looks unchanged),
+\textbf{no diacritics} (\emph{được} $\rightarrow$ \emph{duoc}) and
+\textbf{Telex typos} (15\% of accented words appear as raw keystrokes, \emph{được} $\rightarrow$ \emph{dduwowcj}).
+
+\paragraph{Metrics.} The main metric is the true positive rate at a 1\% false positive rate (TPR@1\%FPR); we also report AUROC.
+For each detector and length, the threshold is set on the 1,000 clean human development texts and then kept fixed for the test set, all attacks and the thesis domain.
+Confidence intervals (95\%) are bootstrapped over articles.
+The baselines are the four individual detectors and a logistic regression without length.
+
+% ---------------------------------------------------------------- 6 (Khoa, Nhân) — phần quan trọng nhất, khoảng 1,2 trang
+\section{Results and Analysis}
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resulttable{table_summary}
+\caption{TPR@1\%FPR (\%) on clean test texts, averaged over the five lengths, for watermarked (W) and unwatermarked (U) AI text. ``Mean'' averages both AI classes. Bottom: ViGuard ablations.}
+\label{tab:summary}
+\end{table}
+
+% Mỗi đoạn: (1) kết quả chính kèm số, (2) VÌ SAO, (3) khác gì paper gốc. Đừng chỉ đọc lại bảng.
+\paragraph{Length.} \todo{From Figure~\ref{fig:length}: at how many tokens does each detector pass, e.g., 90\% TPR on W? Does the watermark win on short texts, contrary to \citet{uchendu2026synthetic}? Link to $z\le\sqrt{T}$, and explain EWD vs.\ KGW.}
+
+\paragraph{Unwatermarked text.} \todo{Watermark detectors stay near the false positive rate on U, as expected. Does the watermark make Binoculars or mDeBERTa weaker (W vs.\ U), and why?}
+
+\begin{table}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\resulttable{table_attack_tpr}
+\caption{TPR@1\%FPR (\%) on watermarked text of 200 tokens under attack, without and with normalization.}
+\label{tab:attack}
+\end{table}
+
+\paragraph{Attacks.} \todo{From Table~\ref{tab:attack}: which attack breaks which detector? Normalization should undo homoglyph and NFD but not the two Vietnamese typing attacks. Report FPR on attacked human text (Table~\ref{tab:attackfpr}): a detector that flags everything is not robust.}
+
+\paragraph{Does combining help?} \todo{From Table~\ref{tab:summary} and viguard\_gain.csv: ViGuard vs.\ EWD on W, vs.\ Binoculars on U, with paired intervals. State plainly where ViGuard loses. Which component matters most?}
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resulttable{table_domain}
+\caption{Actual false positive rate (\%) on human text by length in tokens, with thresholds chosen on news.}
+\label{tab:domain}
+\end{table}
+
+\paragraph{Domain shift.} \todo{From Table~\ref{tab:domain}: does the 1\% threshold chosen on news still hold on theses?}
+
+\paragraph{Error analysis.} \todo{Two members label about 50 test errors independently: too short, formulaic, many names or numbers, unusual style, broken by an attack. Give counts, agreement, and 2--3 short examples with an English gloss, including one success.}
+
+\paragraph{Limitations.} We use one 3B generator, one watermark strength and one news source, so absolute numbers may not transfer to larger models.
+The watermark detector is given the right key and tokenizer, which favours it.
+mDeBERTa reads at most 512 of its own tokens and therefore misses the end of most 400-token passages.
+We did not test paraphrasing.
+
+% ---------------------------------------------------------------- 7 (An)
+\section{Conclusion and Future Work}
+\todo{Answer the title question in 2--3 sentences, using test numbers.}
+Future work should follow from the errors we observed: \todo{e.g., restoring diacritics before detection, training on attacked text, larger generators and paraphrasing attacks}.
+
+% ---------------------------------------------------------------- 8 (Khoa) — đề yêu cầu mục này
+\section{Summary of the Proposed Method}
+ViGuard normalizes Unicode, scores a passage with a watermark detector and two automatic detectors, and combines the scores with a length-aware logistic regression at a fixed 1\% false positive rate.
+Unlike the individual detectors compared by \citet{uchendu2026synthetic}, it is designed to flag AI text both with and without a watermark.
+\todo{One sentence on its measured gain and cost.}
+
+% ---------------------------------------------------------------- 9 — đề yêu cầu link Google Drive
+\section{Data, Source Code and Notebooks}
+{\raggedright Code and notebooks: \url{https://github.com/conthonamanco/vietnamese-ai-text-detection}.
+Data, scores and model weights: \todo{Google Drive link}.\par}
+
+\bibliography{references}
+
+\appendix
+\section{Generation and Training Details}
+\label{app:details}
+\paragraph{Prompt.} System: \emph{``Bạn là phóng viên báo điện tử Việt Nam. Bạn chỉ viết bằng tiếng Việt.''}
+(You are a Vietnamese online news reporter. You write only in Vietnamese.)
+User: \emph{``Viết một bài báo hoàn chỉnh khoảng 600 từ, bắt đầu đúng bằng đoạn sau. Viết văn xuôi liền mạch, không dùng tiêu đề, danh sách hay ký hiệu markdown.''}
+(Write a complete article of about 600 words that starts exactly with the passage below. Use continuous prose without headings, lists or markdown.)
+The 50-token passage follows and is also prefilled as the start of the answer.
+
+\paragraph{Sampling.} Temperature 0.8, top-$p$ 0.9, repetition penalty 1.05, identical for U and W.
+KGW and EWD are re-implemented after MarkLLM \citep{pan2024markllm} with $\gamma=0.5$ and $\delta=2$.
+
+\paragraph{mDeBERTa.} 3,600 training and 400 validation texts, randomly cropped to 17--280 words so that length does not reveal the class; AdamW, learning rate $2\times10^{-5}$, batch size 16, three epochs, at most 512 tokens.
+On validation crops of 17, 35, 70, 140 and 280 words its AUROC is 0.788, 0.873, 0.950, 0.994 and 0.999.
+
+\paragraph{Hardware.} All GPU work ran on free Kaggle sessions with two T4 GPUs.
+
+\section{Example Triple}
+All three texts continue the same prompt, ``Giá tiêu hôm'' (pepper prices to-), from the development set.
+\begin{description}
+\setlength\itemsep{0pt}
+\item[H] nay tại Đồng Nai, Gia Lai thấp nhất thị trường khi ở mức 70.000 đkg [\emph{sic}]. Giá tiêu hôm nay tại các tỉnh Đắk Nông, Đắk Lắk\,\ldots
+\item[U] nay ở Hà Nội dao động trong khoảng từ 72.000 - 73.000 đồng/kg. Trong khi đó, tại thành phố Hồ Chí Minh, giá tiêu có xu hướng ổn định ở mức\,\ldots
+\item[W] nay tại Hà Nội vẫn duy trì ổn định ở mức 71.000 đồng/kg như ngày hôm qua, không có sự biến động đáng kể. Trong khi đó, tại tỉnh Đắk Lắk, giá tiêu\,\ldots
+\end{description}
+
+\section{Additional Results}
+\begin{table*}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resulttable{table_clean}
+\caption{Clean test texts: TPR@1\%FPR and AUROC (both in \%) by length.}
+\label{tab:clean}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resulttable{table_ablation}
+\caption{ViGuard ablations by length: TPR@1\%FPR (\%) on test texts.}
+\label{tab:ablation}
+\end{table*}
+
+\begin{table}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\resulttable{table_attack_fpr}
+\caption{Actual false positive rate (\%) on attacked human text of 200 tokens.}
+\label{tab:attackfpr}
+\end{table}
+
+\begin{table}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\resulttable{table_attack_tpr_unwatermarked}
+\caption{TPR@1\%FPR (\%) on unwatermarked AI text of 200 tokens under attack.}
+\label{tab:attacku}
+\end{table}
+
+\end{document}

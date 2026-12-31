@@ -283,7 +283,7 @@ def test_report_writes_tables_and_figure(tmp_path):
     m, diff = build(fake_scores(), str(tmp_path / "final"))
     names = {p.name for p in (tmp_path / "final").iterdir()}
     assert {"metrics.csv", "false_alarms.csv", "viguard_gain.csv", "fig_length.pdf", "table_clean.tex",
-            "table_attack_tpr.tex", "table_attack_fpr.tex", "table_attack_tpr_unwatermarked.tex", "summary.csv", "table_ablation.tex", "table_domain.tex"} <= names
+            "table_attack_tpr.tex", "table_attack_fpr.tex", "table_attack_tpr_unwatermarked.tex", "summary.csv", "table_summary.tex", "table_ablation.tex", "table_domain.tex"} <= names
     assert "--" not in (tmp_path / "final/table_attack_tpr.tex").read_text(encoding="utf-8")
     assert len(m) == 2 * 10 * 45 and all(lo <= d <= hi for (lo, hi), d in zip(diff.diff_ci, diff["diff"]))
     m, _ = build(fake_scores([2]), str(tmp_path / "dev"), split="dev")
