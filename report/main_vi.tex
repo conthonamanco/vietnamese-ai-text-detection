@@ -1,0 +1,328 @@
+% !TeX program = xelatex
+% Overleaf: Menu > Compiler > XeLaTeX (cần cho tiếng Việt).
+% Theo acl_lualatex.tex trong https://github.com/acl-org/acl-style-files. Không đổi font, cỡ chữ, lề.
+% Giới hạn: 4 trang chính, tính đến hết mục "Data, Source Code and Notebooks". References và Appendix không tính.
+\documentclass[11pt]{article}
+\usepackage[final]{acl}
+\usepackage{microtype}
+\usepackage[vietnamese,bidi=default]{babel}
+\babelfont{rm}[Extension=.otf, UprightFont=*-Regular, BoldFont=*-Bold, ItalicFont=*-Italic,
+  BoldItalicFont=*-BoldItalic]{TeXGyreTermesX}
+% Giữ tên mục theo mẫu ACL
+\addto\captionsvietnamese{\renewcommand{\abstractname}{Abstract}\renewcommand{\figurename}{Figure}\renewcommand{\tablename}{Table}}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+% Chỗ còn thiếu. Trước khi nộp, tìm "\todo" trong file: phải không còn cái nào.
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+% Bảng và hình do "python -m viguard.report --final" tạo ra.
+\newcommand{\resulttable}[1]{\input{results/#1}}
+\newcommand{\resultfigure}[2]{\includegraphics[width=#2]{results/#1.pdf}}
+
+\title{Watermark hay phát hiện tự động? \\ Nhận diện văn bản AI tiếng Việt ngắn và bị biến đổi}
+
+% Tên, MSSV và link Drive nằm trong private.tex, không đưa lên GitHub
+\IfFileExists{private.tex}{\input{private}}{%
+  \author{Author 1 \And Author 2 \And Author 3 \And Author 4}
+  \newcommand{\driveurl}{https://drive.google.com}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Văn bản do AI sinh có thể được nhận diện nhờ watermark nhúng lúc sinh, hoặc nhờ các bộ phát hiện tự động không cần bên sinh hợp tác.
+Một nghiên cứu gần đây so sánh hai hướng và không thấy bên nào thắng tuyệt đối, nhưng chỉ xét tiếng Anh và không có văn bản người viết.
+Chúng tôi so sánh hai hướng trên tin tức tiếng Việt có văn bản người viết, với năm độ dài từ 25 đến 400 token và bốn kiểu tấn công ở mức ký tự, trong đó hai kiểu đặc thù cho tiếng Việt.
+Mọi bộ phát hiện được so ở cùng false positive rate (FPR) 1\%.
+Chúng tôi cũng khảo sát ViGuard, một cách kết hợp đơn giản hai hướng có xét độ dài.
+Khi có watermark, bộ phát hiện theo entropy bắt được 87\% văn bản AI ở 50 token và gần như toàn bộ từ 100 token, nhưng không nhận ra văn bản không có watermark; với loại này, phát hiện tự động cần khoảng 400 token mới tốt.
+ViGuard có trung bình cao nhất trên cả hai loại văn bản AI (62.6\%, so với 44.4\% của bộ đơn lẻ tốt nhất), dù thua bộ phát hiện watermark trên văn bản có watermark.
+Việc bỏ dấu đánh bại mọi phương pháp trên văn bản có watermark, kể cả sau khi chuẩn hoá Unicode.
+\end{abstract}
+
+% ---------------------------------------------------------------- 1
+\section{Introduction}
+Các mô hình ngôn ngữ lớn viết tiếng Việt trôi chảy, khiến việc tạo tin sai lệch hàng loạt và dùng AI viết mà không công bố trở nên rẻ.
+Có hai hướng nhận diện.
+\emph{Watermark} làm mô hình sinh thiên về một tập token bí mật, rồi kiểm tra độ lệch đó \citep{kirchenbauer2023watermark}.
+\emph{Phát hiện tự động} tìm dấu vết thống kê của văn bản máy và không cần truy cập mô hình sinh \citep{hans2024binoculars}.
+
+\citet{uchendu2026synthetic} so sánh hai hướng và thấy phát hiện tự động tốt hơn trên văn bản ngắn, còn watermark chịu các sửa đổi mức từ tốt hơn.
+Ba câu hỏi còn bỏ ngỏ.
+Cả hai lớp trong nghiên cứu đó đều do LLM viết, nên chưa đo được FPR trên người viết.
+Độ dài chỉ được thể hiện qua hai bộ dữ liệu, nên chưa rõ watermark đáng tin từ bao nhiêu token.
+Toàn bộ văn bản là tiếng Anh, trong khi dấu và cách gõ tiếng Việt mở ra những kiểu tấn công mà tiếng Anh không có.
+
+Chúng tôi có các đóng góp sau:
+\begin{itemize}
+\setlength\itemsep{0pt}
+\item so sánh có kiểm soát trên tiếng Việt, có văn bản người viết, cùng prompt và năm độ dài;
+\item đánh giá dưới bốn kiểu tấn công mức ký tự, gồm bỏ dấu và lỗi gõ Telex, trên cả văn bản người và AI;
+\item phân tích ViGuard, chỉ ra khi nào kết hợp hai hướng có lợi và khi nào phải trả giá.
+\end{itemize}
+
+% ---------------------------------------------------------------- 2
+\section{Problem Description}
+\paragraph{Bài toán.} Cho một đoạn văn tiếng Việt dài 25 đến 400 token, hệ thống trả về một điểm số và một nhãn, \textsc{human} hoặc \textsc{ai}.
+Bộ phát hiện watermark còn nhận thêm secret key.
+Chúng tôi phân biệt ba loại: người viết (\textbf{H}), AI không watermark (\textbf{U}) và AI có watermark (\textbf{W}).
+Theo thiết kế, watermark chỉ nhận ra được W, còn bộ phát hiện tự động cần nhận ra cả U và W, nên chúng tôi luôn báo cáo riêng hai loại.
+
+\begin{figure}[t]
+\centering
+\footnotesize
+\begin{tikzpicture}[
+  box/.style={draw=black!55, rounded corners=2pt, align=center, inner sep=3.5pt},
+  arr/.style={-{Stealth[length=4pt]}, black!65}]
+\node[box, text width=6.9cm, align=left] (in) {\textbf{Đầu vào:} ``[Giá tiêu hôm] nay tại Hà Nội vẫn duy trì ổn định ở mức 71.000 đồng/kg như ngày hôm qua\,\ldots''};
+\node[box, below=3mm of in] (norm) {Unicode normalization};
+\node[box, below=4mm of norm, xshift=-5mm] (bino) {Binoculars};
+\node[box, left=2mm of bino] (wm) {Watermark\\(EWD, key)};
+\node[box, right=2mm of bino] (clf) {mDeBERTa};
+\node[box, right=2mm of clf] (len) {Length};
+\node[box, below=4mm of bino, xshift=5mm] (lr) {Logistic regression, ngưỡng tại FPR 1\%};
+\node[box, below=3mm of lr] (out) {\textbf{Đầu ra:} \textsc{ai} \quad (loại thật: W)};
+\draw[arr] (in) -- (norm);
+\foreach \n in {wm,bino,clf,len} {\draw[arr] (norm) -- (\n.north); \draw[arr] (\n.south) -- (lr);}
+\draw[arr] (lr) -- (out);
+\end{tikzpicture}
+\caption{Bài toán và quy trình ViGuard, với một đoạn thật trong tập dev. Phần prompt trong ngoặc vuông được bỏ trước khi phát hiện.}
+\label{fig:pipeline}
+\end{figure}
+
+Figure~\ref{fig:pipeline} minh hoạ một ví dụ.
+\paragraph{Phạm vi.} Chúng tôi xét cả đoạn văn do một tác giả viết.
+Văn bản người và AI viết lẫn, diễn đạt lại, đánh cắp key và xác định mô hình sinh nằm ngoài phạm vi.
+
+% ---------------------------------------------------------------- 3
+\section{Related Work}
+\paragraph{Watermark.} KGW \citep{kirchenbauer2023watermark} tăng xác suất của một nửa từ vựng ``green'' chọn giả ngẫu nhiên; EWD \citep{lu2024entropy} giữ nguyên bước sinh nhưng gán trọng số token theo entropy khi phát hiện.
+Bằng chứng watermark tích luỹ theo độ dài \citep{kirchenbauer2024reliability}, và độ bền khác nhau nhiều giữa các ngôn ngữ \citep{mohamed2025multilingual}.
+\paragraph{Phát hiện tự động.} Binoculars \citep{hans2024binoculars} đối chiếu hai mô hình ngôn ngữ mà không cần huấn luyện.
+Với tiếng Việt, \citet{nguyen2025vietbinoculars} điều chỉnh phương pháp này bằng các mô hình PhoGPT, còn \citet{tran2024videtect} fine-tune encoder trên bài luận kiểu sinh viên.
+\paragraph{Kết hợp.} \citet{bahri2026improving} cho thấy bộ phát hiện lai có thể tốt hơn từng hướng.
+Chúng tôi không coi ý tưởng kết hợp là mới, mà kiểm tra nó trên tiếng Việt, theo độ dài và khi bị tấn công.
+
+% ---------------------------------------------------------------- 4
+\section{Method}
+\paragraph{Watermark.} Ở mỗi bước, token trước đó và key chọn ra một green list chiếm tỷ lệ $\gamma=0.5$ từ vựng, và logit của green token được cộng $\delta=2$.
+Với $T$ token được chấm, trong đó $g$ green token, KGW tính
+\begin{equation}
+z = \frac{g-\gamma T}{\sqrt{T\gamma(1-\gamma)}} .
+\end{equation}
+Vì $z\le\sqrt{T}$ khi $\gamma=0.5$, văn bản 25 token phải có 90\% green token mới đạt ngưỡng thường dùng $z=4$, còn 400 token chỉ cần 60\%.
+EWD thay số đếm bằng tổng có trọng số theo spike entropy của từng token, nên token dễ đoán, vốn ít chịu tác động của watermark, được tính nhẹ hơn.
+Hai bộ này đọc cùng một văn bản có watermark.
+
+\paragraph{Bộ phát hiện tự động.} Binoculars dùng PhoGPT-4B và PhoGPT-4B-Chat \citep{nguyen2023phogpt} làm observer và performer, theo \citet{nguyen2025vietbinoculars}; chúng tôi đổi dấu tỷ số để điểm cao nghĩa là AI.
+Bộ thứ hai là mDeBERTa-v3-base \citep{he2023debertav3}, fine-tune trên tin tức người viết và văn bản của Sailor2 \citep{dou2025sailor2}, không dùng văn bản từ mô hình sinh của chúng tôi, nên khi kiểm tra nó gặp một mô hình lạ.
+
+\paragraph{ViGuard.} Đầu vào được chuẩn hoá trước: bỏ ký tự ẩn, đổi chữ Cyrillic và Hy Lạp nhìn giống về chữ Latin, rồi đưa về dạng NFC.
+Dấu tiếng Việt không bao giờ bị bỏ.
+Sau đó logistic regression kết hợp điểm EWD, Binoculars, mDeBERTa, log của độ dài và tích của từng điểm với log này, nhờ vậy trọng số của mỗi bộ có thể thay đổi theo độ dài.
+Mô hình học phân biệt H với cả U và W, có cân bằng trọng số lớp.
+Thiết kế đầu tiên chỉ dùng EWD, Binoculars, độ dài và chỉ học từ W.
+Trên tập dev, nó gần như bỏ qua U, nên chúng tôi thay nó trước khi mở tập test và giữ lại làm ablation (``First design'').
+
+\begin{figure*}[t]
+\centering
+\resultfigure{fig_length}{0.92\textwidth}
+\caption{TPR@1\%FPR trên văn bản test sạch theo độ dài. Vùng mờ là 95\% bootstrap CI.}
+\label{fig:length}
+\end{figure*}
+
+% ---------------------------------------------------------------- 5
+\section{Experimental Setup}
+\paragraph{Dữ liệu.} Văn bản người viết lấy từ bộ tin tức của \citet{nguyen2025vietbinoculars}, đã bỏ bài trùng và mã đánh dấu, chỉ giữ bài có ít nhất 455 token.
+Qwen2.5-3B-Instruct \citep{qwen2025technical} nhận 50 token đầu của bài và viết một bản U, một bản W với cùng cấu hình lấy mẫu.
+Phần prompt được bỏ khỏi cả ba bản, rồi mỗi bản được cắt ở 25, 50, 100, 200 và 400 token.
+Bài gốc được chia tập \emph{trước} khi sinh (Table~\ref{tab:data}).
+Qwen đôi khi chèn chữ Hán, nên chúng tôi chặn token CJK ở cả hai bản và loại cặp U--W nếu một bản bị lặp hoặc không phải tiếng Việt (2 trên 1,000 cặp).
+Để đo thay đổi lĩnh vực, chúng tôi dùng 1,000 đoạn luận văn người viết từ FAIDSet \citep{ta2025faid}.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+ & Train & Dev & Test \\
+\midrule
+Human (H) & 300 & 1,000 & 1,000 \\
+AI, unwatermarked (U) & 300 & 200 & 500 \\
+AI, watermarked (W) & 300 & 200 & 500 \\
+\bottomrule
+\end{tabular}
+\caption{Số văn bản mỗi tập trước khi lọc chất lượng. mDeBERTa được fine-tune trên tập riêng gồm 2,000 bài người viết và 2,000 bài Sailor2.}
+\label{tab:data}
+\end{table}
+
+\paragraph{Tấn công.} Trên tập test, chúng tôi áp dụng cho cả văn bản người và AI:
+\textbf{homoglyph} (10\% chữ Latin phù hợp đổi thành chữ Cyrillic nhìn giống),
+\textbf{NFD} (dấu tách thành ký tự kết hợp, nhìn không đổi),
+\textbf{no diacritics} (bỏ dấu, \emph{được} $\rightarrow$ \emph{duoc}) và
+\textbf{Telex typos} (15\% từ có dấu hiện thành phím gõ thô, \emph{được} $\rightarrow$ \emph{dduwowcj}).
+
+\paragraph{Độ đo.} Độ đo chính là true positive rate tại false positive rate 1\% (TPR@1\%FPR), kèm AUROC.
+Với mỗi bộ và mỗi độ dài, ngưỡng được chọn trên 1,000 bài người viết sạch của tập dev, rồi giữ nguyên cho tập test, mọi kiểu tấn công và luận văn.
+Confidence interval (CI) 95\% được tính bằng bootstrap theo bài gốc.
+Baseline là bốn bộ đơn lẻ và logistic regression không xét độ dài.
+
+% ---------------------------------------------------------------- 6
+\section{Results and Analysis}
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resulttable{table_summary}
+\caption{TPR@1\%FPR (\%) trên văn bản test sạch, trung bình năm độ dài, cho AI có (W) và không có (U) watermark. ``Mean'' là trung bình cả hai loại. Phần dưới: ablation của ViGuard.}
+\label{tab:summary}
+\end{table}
+
+\paragraph{Độ dài.}
+Trên W, EWD bắt được 55.1\% ở 25 token, 86.6\% ở 50 và 99.8\% ở 100; KGW cần 100 token mới vượt 90\% (Figure~\ref{fig:length}).
+Điều này phù hợp với $z\le\sqrt{T}$: văn bản ngắn có rất ít khoảng trống phía trên ngưỡng.
+Trọng số entropy có ích nhất ở đây (hơn KGW 27.0 điểm ở 25 token), và khoảng cách gần như biến mất ở 200.
+Phát hiện tự động yếu hơn nhiều trên văn bản ngắn: ở 25 token, bộ tốt nhất là mDeBERTa chỉ bắt được 10.0\% W và 11.4\% U.
+\citet{uchendu2026synthetic} thấy thứ tự ngược lại trên văn bản ngắn, nhưng không có văn bản người viết và không cố định FPR, nên hai kết quả không so trực tiếp được.
+
+\paragraph{Văn bản không watermark.}
+Trên U, hai bộ watermark chỉ ở mức FPR (tối đa 1.0\%), đúng như dự kiến.
+Binoculars chỉ hữu ích với văn bản dài, tăng từ 27.9\% ở 100 token lên 92.4\% ở 400.
+Bản thân watermark lại giúp văn bản tránh được phát hiện tự động: ở 200 token, TPR trên W thấp hơn trên U 40.9 điểm với Binoculars (95\% CI: 35.5 đến 46.1) và 15.0 điểm với mDeBERTa (8.8 đến 20.6).
+Nguyên nhân có thể là việc ưu tiên green token khiến mô hình chọn từ ít khả năng hơn, nên trông giống người viết hơn với điểm dựa trên perplexity.
+
+\begin{table}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\resulttable{table_attack_tpr}
+\caption{TPR@1\%FPR (\%) trên W dài 200 token khi bị tấn công, không và có chuẩn hoá.}
+\label{tab:attack}
+\end{table}
+
+\paragraph{Tấn công.}
+Ở 200 token, khi không chuẩn hoá, homoglyph và NFD làm yếu các bộ tự động nhưng hầu như không ảnh hưởng watermark (Table~\ref{tab:attack}); chuẩn hoá khôi phục toàn bộ kết quả.
+Chuẩn hoá không sửa được hai kiểu tấn công liên quan đến cách gõ.
+Bỏ dấu đánh bại mọi bộ trên W: EWD rơi từ 100\% xuống 6.8\%, vì các từ bị đổi được tách thành token khác và tín hiệu green list mất đi (trung vị điểm EWD từ 7.27 xuống 0.83).
+Telex typos chỉ chạm một phần số từ, nên EWD vẫn giữ 98.6\%, còn ViGuard rơi xuống 10.4\%.
+ViGuard vẫn \emph{xếp hạng} gần như hoàn hảo (AUROC 99.8\%), nhưng mDeBERTa chấm văn bản AI như người viết (trung vị từ 3.87 xuống $-3.43$), kéo điểm chung xuống dưới ngưỡng cố định.
+Không bộ nào đạt điểm nhờ gắn cờ tất cả: FPR trên văn bản người bị tấn công tối đa 2.5\% (Table~\ref{tab:attackfpr}).
+
+\paragraph{Kết hợp có ích không?}
+Có, khi không biết văn bản có watermark hay không: ViGuard có trung bình cao nhất (62.6\%, so với 44.4\% của EWD và 56.1\% khi bỏ độ dài; Table~\ref{tab:summary}).
+Nhưng nó không phải lựa chọn tốt nhất cho từng loại.
+Trên W, nó thua EWD 12.4 điểm ở 50 token (CI 8.2 đến 16.8) và 16.6 điểm ở 100 (13.4 đến 20.2), do các bộ yếu hơn thêm nhiễu vào tín hiệu gần như hoàn hảo.
+Trên U, nó hơn Binoculars 9.6 điểm ở 200 token (5.4 đến 13.2) nhưng thua mDeBERTa 12.4 điểm ở 50 (7.8 đến 17.2); nếu bỏ điểm watermark, trung bình trên U tăng từ 43.8\% lên 52.7\%.
+Mọi thành phần đều có ích cho trung bình chung, nhất là watermark: bỏ watermark, Binoculars hoặc mDeBERTa thì còn 42.5\%, 49.4\% và 53.6\%.
+First design cho thấy rủi ro khi chỉ học từ W: 89.3\% trên W nhưng 2.0\% trên U.
+
+\paragraph{Thay đổi lĩnh vực.}
+Ngưỡng chọn trên tin tức vẫn đúng với tin tức mới (0.2--1.5\%) nhưng không hoàn toàn đúng với luận văn (Table~\ref{tab:domain}).
+Binoculars báo nhầm 2.5--3.3\% và ViGuard 1.7--4.1\%, tức tối đa khoảng bốn trên 100 đoạn người viết bị gắn cờ.
+Ở 400 token chỉ có 270 đoạn đủ dài, nên CI của ViGuard rộng (1.9 đến 6.3\%).
+Cần chỉnh lại ngưỡng cho từng lĩnh vực.
+
+\paragraph{Phân tích lỗi.} \todo{Hai thành viên gán nhãn độc lập 50 lỗi trên tập test. Nêu số đếm theo nhãn, độ đồng thuận (kappa) và 2--3 ví dụ ngắn, có ít nhất một ca đúng.}
+
+\paragraph{Hạn chế.} Chúng tôi chỉ dùng một mô hình sinh 3B, một cường độ watermark và một nguồn tin, nên con số tuyệt đối có thể không đúng với mô hình lớn hơn.
+Bộ watermark được cấp đúng key và tokenizer, nên có lợi thế.
+mDeBERTa đọc tối đa 512 token của chính nó, nên bỏ sót phần cuối của hầu hết đoạn 400 token.
+Chúng tôi chưa thử tấn công diễn đạt lại.
+
+% ---------------------------------------------------------------- 7
+\section{Conclusion and Future Work}
+Không hướng nào đủ nếu dùng riêng.
+Nếu bên sinh hợp tác, watermark là lựa chọn tốt hơn: EWD bắt được 86.6\% ở 50 token và 99.8\% ở 100, trong khi ở 50 token không bộ tự động nào vượt 27.1\% trên cả hai loại.
+Không có watermark thì chỉ còn phát hiện tự động, và hướng này cần văn bản dài.
+Kết hợp cho trung bình cao nhất khi không rõ nguồn gốc, đổi lại kém hơn trên văn bản có watermark và khi bị tấn công qua cách gõ.
+Hướng phát triển nên nhắm vào các lỗi đã thấy: khôi phục dấu trước khi phát hiện, huấn luyện bộ kết hợp trên văn bản bị tấn công và chỉnh ngưỡng theo lĩnh vực.
+Mô hình sinh lớn hơn và tấn công diễn đạt lại cũng cần được kiểm tra.
+
+% ---------------------------------------------------------------- 8
+\section{Summary of the Proposed Method}
+ViGuard chuẩn hoá Unicode, chấm đoạn văn bằng một bộ watermark và hai bộ tự động, rồi kết hợp các điểm bằng logistic regression có xét độ dài ở FPR cố định 1\%.
+Khác với các bộ đơn lẻ trong \citet{uchendu2026synthetic}, nó được thiết kế để bắt văn bản AI cả khi có và không có watermark.
+Trên tập test, nó nâng TPR@1\%FPR trung bình hai loại từ 44.4\% của EWD lên 62.6\%, nhưng kém EWD 6.9 điểm trên văn bản có watermark.
+
+% ---------------------------------------------------------------- 9
+\section{Data, Source Code and Notebooks}
+{\raggedright Mã nguồn và notebook: \url{https://github.com/conthonamanco/vietnamese-ai-text-detection}.
+Dữ liệu, điểm số và trọng số mô hình: \href{\driveurl}{thư mục Google Drive}.\par}
+
+\bibliography{references}
+
+\appendix
+\section{Generation and Training Details}
+\label{app:details}
+\paragraph{Prompt.} System: \emph{``Bạn là phóng viên báo điện tử Việt Nam. Bạn chỉ viết bằng tiếng Việt.''}
+User: \emph{``Viết một bài báo hoàn chỉnh khoảng 600 từ, bắt đầu đúng bằng đoạn sau. Viết văn xuôi liền mạch, không dùng tiêu đề, danh sách hay ký hiệu markdown.''}
+Tiếp theo là đoạn 50 token, đoạn này cũng được điền sẵn làm phần đầu câu trả lời.
+
+\paragraph{Lấy mẫu.} Temperature 0.8, top-$p$ 0.9, repetition penalty 1.05, giống nhau cho U và W.
+KGW và EWD được viết lại theo MarkLLM \citep{pan2024markllm} với $\gamma=0.5$ và $\delta=2$.
+
+\paragraph{mDeBERTa.} 3,600 văn bản huấn luyện và 400 văn bản kiểm định, cắt ngẫu nhiên còn 17--280 từ để độ dài không làm lộ lớp; AdamW, learning rate $2\times10^{-5}$, batch 16, ba epoch, tối đa 512 token.
+Trên các đoạn kiểm định 17, 35, 70, 140 và 280 từ, AUROC lần lượt là 0.788, 0.873, 0.950, 0.994 và 0.999.
+
+\paragraph{Phần cứng.} Toàn bộ phần chạy GPU dùng phiên Kaggle miễn phí với hai GPU T4.
+
+\section{Example Triple}
+Cả ba văn bản viết tiếp cùng prompt ``Giá tiêu hôm'', lấy từ tập dev.
+\begin{description}
+\setlength\itemsep{0pt}
+\item[H] nay tại Đồng Nai, Gia Lai thấp nhất thị trường khi ở mức 70.000 đkg [\emph{nguyên văn}]. Giá tiêu hôm nay tại các tỉnh Đắk Nông, Đắk Lắk\,\ldots
+\item[U] nay ở Hà Nội dao động trong khoảng từ 72.000 - 73.000 đồng/kg. Trong khi đó, tại thành phố Hồ Chí Minh, giá tiêu có xu hướng ổn định ở mức\,\ldots
+\item[W] nay tại Hà Nội vẫn duy trì ổn định ở mức 71.000 đồng/kg như ngày hôm qua, không có sự biến động đáng kể. Trong khi đó, tại tỉnh Đắk Lắk, giá tiêu\,\ldots
+\end{description}
+
+\section{Additional Results}
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resulttable{table_domain}
+\caption{FPR thực tế (\%) trên văn bản người viết theo số token, với ngưỡng chọn trên tin tức.}
+\label{tab:domain}
+\end{table}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resulttable{table_clean}
+\caption{Văn bản test sạch: TPR@1\%FPR và AUROC (đều tính theo \%) theo độ dài.}
+\label{tab:clean}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resulttable{table_ablation}
+\caption{Ablation của ViGuard theo độ dài: TPR@1\%FPR (\%) trên tập test.}
+\label{tab:ablation}
+\end{table*}
+
+\begin{table}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\resulttable{table_attack_fpr}
+\caption{FPR thực tế (\%) trên văn bản người viết dài 200 token khi bị tấn công.}
+\label{tab:attackfpr}
+\end{table}
+
+\begin{table}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\resulttable{table_attack_tpr_unwatermarked}
+\caption{TPR@1\%FPR (\%) trên AI không watermark dài 200 token khi bị tấn công.}
+\label{tab:attacku}
+\end{table}
+
+\end{document}

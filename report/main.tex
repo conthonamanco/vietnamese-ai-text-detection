@@ -24,10 +24,10 @@
 
 \title{Watermark or Automatic Detection? \\ Detecting Short and Perturbed Vietnamese AI-Generated Text}
 
-\author{Võ Nguyên Khoa \\ \todo{student ID} \And
-  \todo{Hoàng} \\ \todo{student ID} \And
-  \todo{An} \\ \todo{student ID} \And
-  \todo{Nhân} \\ \todo{student ID}}
+% Tên, MSSV và link Drive nằm trong private.tex, không đưa lên GitHub
+\IfFileExists{private.tex}{\input{private}}{%
+  \author{Author 1 \And Author 2 \And Author 3 \And Author 4}
+  \newcommand{\driveurl}{https://drive.google.com}}
 
 \begin{document}
 \maketitle
@@ -39,7 +39,9 @@ A recent comparison found no overall winner, but it covered only English and had
 We compare the two approaches on Vietnamese news with human text, five lengths from 25 to 400 tokens, and four character-level attacks, two of which are specific to Vietnamese.
 All detectors are compared at a 1\% false positive rate.
 We also study ViGuard, a simple length-aware combination of both approaches.
-\todo{2--3 sentences with the main test results.}
+With a watermark, the entropy-weighted detector finds 87\% of AI texts at 50 tokens and nearly all from 100 tokens, but it cannot detect unwatermarked text, where automatic detectors need about 400 tokens to work well.
+ViGuard has the best average over both kinds of AI text (62.6\%, against 44.4\% for the best single detector), although it loses to the watermark detector on watermarked text.
+Removing diacritics defeats every method on watermarked text, even after Unicode normalization.
 \end{abstract}
 
 % ---------------------------------------------------------------- 1 (Hoàng)
@@ -141,7 +143,7 @@ We removed duplicates and markup and kept articles with at least 455 tokens.
 Qwen2.5-3B-Instruct \citep{qwen2025technical} receives the first 50 tokens of an article and writes a U and a W version with identical sampling settings.
 The prompt is removed from all three versions, which are then cut to 25, 50, 100, 200 and 400 tokens.
 Articles are split \emph{before} generation (Table~\ref{tab:data}).
-Qwen sometimes inserts Chinese characters into Vietnamese, so we block CJK tokens in both versions, and we drop a U--W pair if either text is repetitive or not Vietnamese (\todo{x of 1,000 pairs}).
+Qwen sometimes inserts Chinese characters into Vietnamese, so we block CJK tokens in both versions, and we drop a U--W pair if either text is repetitive or not Vietnamese (2 of 1,000 pairs).
 To test domain shift, we use up to 1,000 human-written thesis passages from FAIDSet \citep{ta2025faid}.
 
 \begin{table}[t]
@@ -183,9 +185,18 @@ The baselines are the four individual detectors and a logistic regression withou
 \end{table}
 
 % Mỗi đoạn: (1) kết quả chính kèm số, (2) VÌ SAO, (3) khác gì paper gốc. Đừng chỉ đọc lại bảng.
-\paragraph{Length.} \todo{From Figure~\ref{fig:length}: at how many tokens does each detector pass, e.g., 90\% TPR on W? Does the watermark win on short texts, contrary to \citet{uchendu2026synthetic}? Link to $z\le\sqrt{T}$, and explain EWD vs.\ KGW.}
+\paragraph{Length.}
+On watermarked text, EWD detects 55.1\% at 25 tokens, 86.6\% at 50 and 99.8\% at 100; KGW needs 100 tokens to pass 90\% (Figure~\ref{fig:length}).
+This follows from $z\le\sqrt{T}$: short texts leave little room above the threshold.
+Entropy weighting helps most there (+27.0 points over KGW at 25 tokens), and the gap nearly vanishes at 200.
+Automatic detectors are far weaker on short text: at 25 tokens the best one, mDeBERTa, finds 10.0\% of W and 11.4\% of U.
+\citet{uchendu2026synthetic} found the opposite order on short texts, but without human text or a fixed false positive rate, so the two results are not directly comparable.
 
-\paragraph{Unwatermarked text.} \todo{Watermark detectors stay near the false positive rate on U, as expected. Does the watermark make Binoculars or mDeBERTa weaker (W vs.\ U), and why?}
+\paragraph{Unwatermarked text.}
+On U, watermark detectors stay at the false alarm level (at most 1.0\%), as expected.
+Binoculars becomes useful only on long text, rising from 27.9\% at 100 tokens to 92.4\% at 400.
+The watermark itself hides text from automatic detectors: at 200 tokens, TPR is lower on W than on U by 40.9 points for Binoculars (95\% CI 35.5 to 46.1) and by 15.0 for mDeBERTa (8.8 to 20.6).
+A likely reason is that boosting green tokens makes the model pick less probable words, which looks more human to a perplexity-based score.
 
 \begin{table}[t]
 \centering
@@ -196,9 +207,21 @@ The baselines are the four individual detectors and a logistic regression withou
 \label{tab:attack}
 \end{table}
 
-\paragraph{Attacks.} \todo{From Table~\ref{tab:attack}: which attack breaks which detector? Normalization should undo homoglyph and NFD but not the two Vietnamese typing attacks. Report FPR on attacked human text (Table~\ref{tab:attackfpr}): a detector that flags everything is not robust.}
+\paragraph{Attacks.}
+At 200 tokens, without normalization, homoglyphs and NFD hurt the automatic detectors but barely affect the watermark (Table~\ref{tab:attack}); normalization restores every clean score.
+It cannot undo the two typing attacks.
+Removing diacritics defeats every detector on W: EWD falls from 100\% to 6.8\%, because the changed words are split into different tokens and the green-list signal is lost (median EWD score 7.27 to 0.83).
+Telex typos touch only some words, so EWD keeps 98.6\%, while ViGuard drops to 10.4\%.
+ViGuard still \emph{ranks} these texts almost perfectly (AUROC 99.8\%), but mDeBERTa now scores AI text as human (median 3.87 to $-3.43$) and pulls the combined score below the fixed threshold.
+No detector gains by flagging everything: FPR on attacked human text is at most 2.5\% (Table~\ref{tab:attackfpr}).
 
-\paragraph{Does combining help?} \todo{From Table~\ref{tab:summary} and viguard\_gain.csv: ViGuard vs.\ EWD on W, vs.\ Binoculars on U, with paired intervals. State plainly where ViGuard loses. Which component matters most?}
+\paragraph{Does combining help?}
+Yes, when it is unknown whether a text carries a watermark: ViGuard has the best mean (62.6\%, against 44.4\% for EWD and 56.1\% without length; Table~\ref{tab:summary}).
+It is not the best choice for each class.
+On W it loses to EWD by 12.4 points at 50 tokens (CI 8.2 to 16.8) and 16.6 at 100 (13.4 to 20.2), since the weaker detectors add noise to a nearly perfect signal.
+On U it beats Binoculars by 9.6 points at 200 tokens (5.4 to 13.2) but loses to mDeBERTa by 12.4 at 50 (7.8 to 17.2), and dropping the watermark score would raise the U average from 43.8\% to 52.7\%.
+Every component matters for the mean, the watermark most: removing it, Binoculars or mDeBERTa gives 42.5\%, 49.4\% and 53.6\%.
+The first design shows the risk of training on W only: 89.3\% on W but 2.0\% on U.
 
 \begin{table}[t]
 \centering
@@ -209,7 +232,11 @@ The baselines are the four individual detectors and a logistic regression withou
 \label{tab:domain}
 \end{table}
 
-\paragraph{Domain shift.} \todo{From Table~\ref{tab:domain}: does the 1\% threshold chosen on news still hold on theses?}
+\paragraph{Domain shift.}
+Thresholds chosen on news hold on unseen news (0.2--1.5\%) but not fully on theses (Table~\ref{tab:domain}).
+Binoculars rises to 2.5--3.3\% and ViGuard to 1.7--4.1\%, so up to four in 100 human passages would be flagged.
+At 400 tokens only 270 passages are long enough, and the interval for ViGuard is wide (1.9 to 6.3\%).
+Thresholds should be recalibrated for each domain.
 
 \paragraph{Error analysis.} \todo{Two members label about 50 test errors independently: too short, formulaic, many names or numbers, unusual style, broken by an attack. Give counts, agreement, and 2--3 short examples with an English gloss, including one success.}
 
@@ -220,19 +247,23 @@ We did not test paraphrasing.
 
 % ---------------------------------------------------------------- 7 (An)
 \section{Conclusion and Future Work}
-\todo{Answer the title question in 2--3 sentences, using test numbers.}
-Future work should follow from the errors we observed: \todo{e.g., restoring diacritics before detection, training on attacked text, larger generators and paraphrasing attacks}.
+Neither approach is enough alone.
+If the generator cooperates, a watermark is the better choice: EWD finds 86.6\% of texts at 50 tokens and 99.8\% at 100, while no automatic detector exceeds 27.1\% on either class at 50.
+Without a watermark only automatic detection works, and it needs long text.
+Combining them gives the best average when the origin is unknown, at a cost on watermarked text and under typing attacks.
+Future work should target the failures we observed: restoring diacritics before detection, training the combination on attacked text, and recalibrating thresholds per domain.
+Larger generators and paraphrasing also remain to be tested.
 
 % ---------------------------------------------------------------- 8 (Khoa) — đề yêu cầu mục này
 \section{Summary of the Proposed Method}
 ViGuard normalizes Unicode, scores a passage with a watermark detector and two automatic detectors, and combines the scores with a length-aware logistic regression at a fixed 1\% false positive rate.
 Unlike the individual detectors compared by \citet{uchendu2026synthetic}, it is designed to flag AI text both with and without a watermark.
-\todo{One sentence on its measured gain and cost.}
+On the test set it raises the average TPR@1\%FPR over both classes from 44.4\% for EWD to 62.6\%, but gives up 6.9 points to EWD on watermarked text.
 
 % ---------------------------------------------------------------- 9 — đề yêu cầu link Google Drive
 \section{Data, Source Code and Notebooks}
 {\raggedright Code and notebooks: \url{https://github.com/conthonamanco/vietnamese-ai-text-detection}.
-Data, scores and model weights: \todo{Google Drive link}.\par}
+Data, scores and model weights: \href{\driveurl}{Google Drive folder}.\par}
 
 \bibliography{references}
 

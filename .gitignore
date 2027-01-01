@@ -2,9 +2,11 @@
 /notes/
 *.pdf
 !report/*.pdf
+!report/results/*.pdf
 /data/*
 !/data/samples/
 /outputs/
+/report/private.tex
 *.parquet
 *.safetensors
 *.bin
