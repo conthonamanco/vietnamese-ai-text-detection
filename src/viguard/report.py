@@ -126,7 +126,7 @@ def domain_table(fa):
                   for s, t in (("test", "News"), ("faid", "Theses")) for d in NAMES])
 
 
-def plot_lengths(m, path, note=""):
+def plot_lengths(m, paths, note=""):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -157,14 +157,16 @@ def plot_lengths(m, path, note=""):
     if note:
         fig.suptitle(note, fontsize=7, color="#666666", y=.995)
     fig.tight_layout(rect=(0, .09, 1, 1))
-    for ext in ("pdf", "png"):
-        fig.savefig(f"{path}.{ext}", dpi=200)
+    for path in paths:
+        fig.savefig(path, dpi=200)
     plt.close(fig)
 
 
-def build(df, out, split="test", attack_length=200):
-    """Tính mọi độ đo rồi ghi bảng và hình vào `out`. Trả về bảng độ đo đầy đủ."""
-    os.makedirs(out, exist_ok=True)
+def build(df, out, split="test", attack_length=200, tex=None):
+    """Tính mọi độ đo, ghi CSV và PNG vào `out`, bảng LaTeX và hình PDF vào `tex` (mặc định là `out`)."""
+    tex = tex or out
+    for d in (out, tex):
+        os.makedirs(d, exist_ok=True)
     df = add_fusion(df)
     dets = list(dict.fromkeys([*NAMES, *FUSIONS]))
     m = pd.concat([evaluate(df, d, v, split=split) for v in VERSIONS for d in dets], ignore_index=True)
@@ -185,9 +187,9 @@ def build(df, out, split="test", attack_length=200):
                    "table_attack_tpr_unwatermarked": attack_table(m, "tpr", attack_length, "U"),
                    "table_attack_fpr": attack_table(m, "fpr", attack_length), "table_domain": domain_table(fa)}
     for name, text in tables.items():
-        with open(f"{out}/{name}.tex", "w", encoding="utf-8", newline="\n") as f:
+        with open(f"{tex}/{name}.tex", "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
-    plot_lengths(m, f"{out}/fig_length", "" if split == "test" else "PREVIEW on dev, thresholds fitted on the same split")
+    plot_lengths(m, (f"{out}/fig_length.png", f"{tex}/fig_length.pdf"), "" if split == "test" else "PREVIEW on dev, thresholds fitted on the same split")
     return m, diff
 
 
@@ -204,7 +206,8 @@ def main():
     if errors:
         raise SystemExit("DỪNG: " + "; ".join(errors))
     out = a.out or ("results" if a.final else "outputs/preview")
-    m, diff = build(df, out, "test" if a.final else "dev", a.attack_length)
+    tex = "report/results" if a.final and not a.out else out  # báo cáo LaTeX đọc thẳng từ đây
+    m, diff = build(df, out, "test" if a.final else "dev", a.attack_length, tex)
     show = m[m.attack == "clean"]
     for v in VERSIONS:
         print(f"\nTPR@1%FPR (%), {'test' if a.final else 'dev, XEM THỬ'}, {VERSIONS[v]}:")
@@ -212,7 +215,7 @@ def main():
         print((100 * g).round(1).loc[list(dict.fromkeys([*NAMES, *FUSIONS]))].to_string())
     print("\nTrung bình 5 độ dài (%):")
     print((100 * summary(m)).round(1).to_string())
-    print(f"\nĐã ghi vào {out}")
+    print(f"\nĐã ghi vào {out}" + (f" và {tex}" if tex != out else ""))
 
 
 if __name__ == "__main__":

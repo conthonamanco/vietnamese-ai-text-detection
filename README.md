@@ -65,6 +65,8 @@ python -m viguard.report           # xem thử trên dev
 python -m viguard.report --final   # kết quả trên test, cần đủ 4 shard
 ```
 
+Với `--final`, số liệu CSV nằm trong `results/`, còn bảng và hình cho báo cáo nằm trong `report/results/`.
+
 **Kiểm thử trên máy:**
 
 ```bash
