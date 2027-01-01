@@ -118,6 +118,24 @@ def paired_diff(df, a, b, version="W", split="test"):
     return pd.DataFrame(out)
 
 
+def watermark_gap(df, col, split="test"):
+    """Watermark làm bộ phát hiện `col` yếu đi bao nhiêu: TPR trên U trừ TPR trên W, cùng bài gốc, kèm khoảng tin cậy 95%."""
+    out = []
+    g = df[(df.split == split) & (df.attack == "clean") & df.version.isin(["U", "W"])]
+    for n, x in g.groupby("length"):
+        wide = x.pivot(index="doc_id", columns="version", values=col).dropna()
+        thr = threshold_at_fpr(_dev_human(df, col, n))
+        d = (_flags(wide.U, thr) - _flags(wide.W, thr))[:, None]
+        out.append({"detector": col, "length": n, "diff": d.mean(), "diff_ci": _ci(_resample(d, 1000, C.SEED)), "n": len(d)})
+    return pd.DataFrame(out)
+
+
+def median_scores(df, cols, split="test"):
+    """Điểm trung vị của mỗi bộ theo kiểu tấn công và loại văn bản, để giải thích vì sao TPR thay đổi."""
+    keys = ["attack", "normalized", "version", "length"]
+    return df[df.split == split].groupby(keys)[list(cols)].median().reset_index()
+
+
 # Tên -> (đặc trưng, loại bài AI dùng để học). Chốt trên dev ngày 31/12, trước khi mở tập test.
 # lr_no_length là baseline theo arXiv 2508.13131; first_design là thiết kế ban đầu, chỉ học bài có watermark.
 FUSIONS = {

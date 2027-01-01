@@ -282,9 +282,24 @@ def test_report_writes_tables_and_figure(tmp_path):
 
     m, diff = build(fake_scores(), str(tmp_path / "final"))
     names = {p.name for p in (tmp_path / "final").iterdir()}
-    assert {"metrics.csv", "false_alarms.csv", "viguard_gain.csv", "fig_length.pdf", "table_clean.tex",
+    assert {"metrics.csv", "false_alarms.csv", "viguard_gain.csv", "watermark_gap.csv", "median_scores.csv", "fig_length.pdf", "table_clean.tex",
             "table_attack_tpr.tex", "table_attack_fpr.tex", "table_attack_tpr_unwatermarked.tex", "summary.csv", "table_summary.tex", "table_ablation.tex", "table_domain.tex"} <= names
     assert "--" not in (tmp_path / "final/table_attack_tpr.tex").read_text(encoding="utf-8")
     assert len(m) == 2 * 10 * 45 and all(lo <= d <= hi for (lo, hi), d in zip(diff.diff_ci, diff["diff"]))
     m, _ = build(fake_scores([2]), str(tmp_path / "dev"), split="dev")
     assert set(m.attack) == {"clean"} and not (tmp_path / "dev/false_alarms.csv").exists()
+
+
+def test_watermark_gap_and_medians():
+    import pandas as pd
+
+    from viguard.evaluate import median_scores, watermark_gap
+
+    row = lambda doc, split, v, s: dict(doc_id=doc, split=split, version=v, attack="clean", normalized=False, length=25, x=s)
+    rows = [row(f"d{i}", "dev", "H", i / 100) for i in range(100)]
+    for i in range(20):  # U luôn vượt ngưỡng, W chỉ vượt ở một phần tư số bài
+        rows += [row(f"t{i}", "test", "U", 5.0), row(f"t{i}", "test", "W", 5.0 if i < 5 else -5.0)]
+    df = pd.DataFrame(rows + [row("lone", "test", "U", 5.0)])  # bài thiếu bản W bị bỏ
+    g = watermark_gap(df, "x").iloc[0]
+    assert g["diff"] == 0.75 and g.n == 20 and g.diff_ci[0] < 0.75 < g.diff_ci[1]
+    assert median_scores(df, ["x"]).set_index("version").x.to_dict() == {"U": 5.0, "W": -5.0}

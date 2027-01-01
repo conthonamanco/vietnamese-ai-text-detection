@@ -12,7 +12,7 @@ import pandas as pd
 
 from . import config as C
 from .check_scores import check
-from .evaluate import FUSIONS, add_fusion, evaluate, false_alarms, paired_diff, score_table
+from .evaluate import FUSIONS, add_fusion, evaluate, false_alarms, median_scores, paired_diff, score_table, watermark_gap
 
 NAMES = {"kgw": "KGW", "ewd": "EWD", "binoculars": "Binoculars", "mdeberta": "mDeBERTa", "viguard": "ViGuard"}
 ABLATIONS = {"viguard": "ViGuard", "lr_no_length": "w/o length", "no_wm": "w/o watermark", "no_bino": "w/o Binoculars",
@@ -173,6 +173,9 @@ def build(df, out, split="test", attack_length=200):
     m.to_csv(f"{out}/metrics.csv", index=False)
     summary(m).to_csv(f"{out}/summary.csv")
     diff.to_csv(f"{out}/viguard_gain.csv", index=False)
+    gap = pd.concat([watermark_gap(df, d, split) for d in ("binoculars", "mdeberta")], ignore_index=True)
+    gap.to_csv(f"{out}/watermark_gap.csv", index=False)
+    median_scores(df, NAMES, split).to_csv(f"{out}/median_scores.csv", index=False)
     tables = {"table_clean": clean_table(m), "table_ablation": ablation_table(m),
               "table_summary": summary_table(m)}
     if split == "test":
